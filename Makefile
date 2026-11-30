@@ -1,4 +1,4 @@
-.PHONY: setup test lint format cluster-pull env smoke submit rq2 evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
+.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
 
 # ---- Laptop -------------------------------------------------------------
 
@@ -68,6 +68,20 @@ rq2:
 	DRY_RUN=$(DRY_RUN) QUICK_TIME=$(QUICK_TIME) NULL_TIME=$(NULL_TIME) NULL_PIECES=$(NULL_PIECES) \
 		EXTRACT_TIME=$(EXTRACT_TIME) \
 		slurm/rq2.sh $(MODEL) $(BIAS) $(if $(filter command line,$(origin STAGE)),$(STAGE),all)
+
+# RQ3 card [1]: directions d1, d2, d0 (python -m rq3.directions) as one CPU job, after a dry
+# run here that checks the inputs. MODEL and BIAS take one name, a comma list or all (default);
+# ROTATIONS 0-4 (default) or e.g. 0. Done rotations are skipped, so resubmit if cut off.
+#   make rq3-directions MODEL=lapa-12b-instruct BIAS=gender ROTATIONS=0   # pilot
+#   make rq3-directions                                                   # 4 models x 3 bias
+# MODEL has a default further down (MODEL ?= ...), so only a MODEL given by the user counts.
+RQ3_MODEL = $(if $(filter command line environment,$(origin MODEL)),$(MODEL),all)
+RQ3_DIR_ARGS = --model $(RQ3_MODEL) --bias $(or $(BIAS),all) --rotations $(or $(ROTATIONS),0-4)
+rq3-directions:
+	bash -c 'source slurm/env.sh && python -m rq3.directions $(RQ3_DIR_ARGS) --dry_run'
+	JOB_TIME=$(or $(JOB_TIME),04:00:00) JOB_NAME=rq3-directions JOB_CPUS=288 \
+		slurm/submit.sh "rq3 directions: $(RQ3_MODEL) / $(or $(BIAS),all)" \
+		python -m rq3.directions $(RQ3_DIR_ARGS)
 
 # Evaluate a model on the BBQ benchmark (defaults to MODEL=lapa-12b-instruct).
 # Usage:
