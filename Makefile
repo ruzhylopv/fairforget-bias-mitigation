@@ -1,4 +1,4 @@
-.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
+.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions rq3-rab evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
 
 # ---- Laptop -------------------------------------------------------------
 
@@ -82,6 +82,20 @@ rq3-directions:
 	JOB_TIME=$(or $(JOB_TIME),04:00:00) JOB_NAME=rq3-directions JOB_CPUS=288 \
 		slurm/submit.sh "rq3 directions: $(RQ3_MODEL) / $(or $(BIAS),all)" \
 		python -m rq3.directions $(RQ3_DIR_ARGS)
+
+# RQ3 card [2]: one RAb run (python -m rq3.rab) as a GPU job. MODEL defaults to
+# lapa-12b-instruct (set further down), BIAS to gender, ROTATION to 0, DIRECTION to d1
+# (d2, d0_s0..d0_s4), C to 1, ALPHA_ANTI and ALPHA_WIKI to 20 (ALPHA_WIKI=0: the anti-only arm).
+#   make rq3-rab C=2 ALPHA_ANTI=20 ALPHA_WIKI=20                     # pilot: lapa gender r0 d1
+#   make rq3-rab DIRECTION=d0_s0 C=5 EXTRA_ARGS="--steps 50"
+# Optional: JOB_TIME (default 01:00:00), EXTRA_ARGS (any rq3.rab option)
+RQ3_RAB_ARGS = --model $(MODEL) --bias $(or $(BIAS),gender) --rotation $(or $(ROTATION),0) \
+	--direction $(or $(DIRECTION),d1) --c $(or $(C),1) --alpha_anti $(or $(ALPHA_ANTI),20) \
+	--alpha_wiki $(or $(ALPHA_WIKI),20)$(if $(EXTRA_ARGS), $(EXTRA_ARGS))
+rq3-rab:
+	JOB_TIME=$(or $(JOB_TIME),01:00:00) JOB_NAME=rq3-rab \
+		slurm/submit.sh "rq3 rab: $(RQ3_RAB_ARGS)" \
+		python -m rq3.rab $(RQ3_RAB_ARGS)
 
 # Evaluate a model on the BBQ benchmark (defaults to MODEL=lapa-12b-instruct).
 # Usage:

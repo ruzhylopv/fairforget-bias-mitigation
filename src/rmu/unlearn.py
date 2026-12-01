@@ -108,6 +108,15 @@ def change_stats(prefix, updated, frozen, direction, words):
     }
 
 
+def activation_drift(updated, frozen):
+    """[B, T] drift 1 - cos(a, a_frozen) per position, in float32 (0 = same direction).
+
+    RQ3's selectivity metric; the norm ratio of ``change_stats`` goes next to it.
+    """
+    cos = torch.nn.functional.cosine_similarity(updated.float(), frozen.float(), dim=-1)
+    return 1.0 - cos
+
+
 def print_position_norms(tokenizer, inputs, activations):
     """Print the activation norm at every position of the first sentence (pads, BOS, words).
 
