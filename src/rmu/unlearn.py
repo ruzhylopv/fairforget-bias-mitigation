@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import json
 from pathlib import Path
 
 import numpy as np
@@ -138,6 +139,15 @@ def save_loss_plot(csv_path, title):
         return None
 
 
+def count_batches(args, forget_data_list, retain_data_list):
+    """Training steps of a run: every batch both sides have, capped at --max_num_batches
+    unless it is 0 (= all batches)."""
+    available = min(len(forget_data_list), len(retain_data_list))
+    if args.max_num_batches and args.max_num_batches > 0:
+        return min(args.max_num_batches, available)
+    return available
+
+
 def output_path(args, num_batches):
     """Folder for the unlearned model (and its losses.csv)."""
     if args.output_dir:
@@ -229,14 +239,13 @@ def run_rmu(
     direction = random_vector / torch.norm(random_vector)
 
     # Number of batches we can actually process.
-    num_batches = min(
-        args.max_num_batches,
-        len(forget_data_list),
-        len(retain_data_list),
-    )
+    num_batches = count_batches(args, forget_data_list, retain_data_list)
 
     path = output_path(args, num_batches)
     path.mkdir(parents=True, exist_ok=True)
+    # All arguments of the run, next to losses.csv (scripts/rq1_report.py reads alpha etc.).
+    with open(path / "rmu_config.json", "w", encoding="utf-8") as file:
+        json.dump(vars(args), file, indent=2, default=str)
     loss_log = LossLog(path / "losses.csv")
     rows = []
     print(f"Logging losses to {path / 'losses.csv'}")
@@ -378,6 +387,13 @@ def run_rmu(
                     norms = updated_forget_activations.float().norm(dim=-1)
                     row["forget_word_norm"] = masked_mean(norms, unlearn_words).item()
                     row["forget_other_norm"] = masked_mean(norms, ~unlearn_words).item()
+                    # Activation check on the original model: word tokens vs BOS/EOS (special
+                    # tokens inside the attention mask, so without padding). NaN if the
+                    # tokenizer adds no special tokens (e.g. Qwen3 has no BOS).
+                    token_norms = frozen_forget_activations.float().norm(dim=-1)
+                    unlearn_special = unlearn_inputs["attention_mask"].bool() & ~unlearn_words
+                    row["frozen_word_norm"] = masked_mean(token_norms, unlearn_words).item()
+                    row["frozen_special_norm"] = masked_mean(token_norms, unlearn_special).item()
                     target_norms = control_vec.float().norm(dim=-1).expand_as(norms)
                     row["target_word_norm"] = masked_mean(target_norms, unlearn_words).item()
 
@@ -542,6 +558,7 @@ def get_parser(require_model=False):
         "--max_num_batches",
         type=int,
         default=80,
+        help="Maximum number of training steps (batches); 0 = all batches.",
     )
 
     parser.add_argument(
@@ -648,6 +665,16 @@ def get_parser(require_model=False):
         action="store_true",
     )
 
+    parser.add_argument(
+        "--save-model",
+        "--save_model",  # old spelling, kept so existing commands keep working
+        dest="save_model",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Save the unlearned model (~24 GB for a 12B model) next to losses.csv; "
+        "--no-save-model keeps only the losses.",
+    )
+
     return parser
 
 
@@ -735,4 +762,5 @@ if __name__ == "__main__":
         forget_batches,
         retain_batches,
         args,
+        save_model=args.save_model,
     )

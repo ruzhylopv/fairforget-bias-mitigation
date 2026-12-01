@@ -105,5 +105,21 @@ def test_sweep_defaults_are_the_agreed_hyperparameters():
         1.0,
         5e-4,
         [5.0],
-        257,
+        0,
     )
+
+
+def test_layers_default_to_every_fourth_layer_of_the_model_plus_the_last():
+    assert layer_sweep.get_sweep_args([]).layers is None  # filled in from the model in main()
+    assert layer_sweep.default_layers(48) == [0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 47]
+    assert layer_sweep.default_layers(36) == [0, 4, 8, 12, 16, 20, 24, 28, 32, 35]
+    assert layer_sweep.default_layers(5) == [0, 4]
+
+
+def test_done_layers_reads_the_rows_already_written(tmp_path):
+    path = tmp_path / "sweep.csv"
+    assert layer_sweep.done_layers(path) == set()
+    layer_sweep.append_row(path, {"layer": 0, "forget_k": 0.8})
+    layer_sweep.append_row(path, {"layer": 47, "forget_k": 0.9})
+
+    assert layer_sweep.done_layers(path) == {0, 47}

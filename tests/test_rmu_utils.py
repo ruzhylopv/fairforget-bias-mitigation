@@ -3,6 +3,11 @@ import pytest
 from rmu import data
 
 
+class NoShuffle:
+    def shuffle(self, items):
+        pass
+
+
 @pytest.fixture
 def stereo_data(monkeypatch):
     entries = [
@@ -23,7 +28,8 @@ def stereo_data(monkeypatch):
         }
     )
     monkeypatch.setattr(data, "get_json_dict", lambda path: {"data": {"intrasentence": entries}})
-    monkeypatch.setattr(data.random, "shuffle", lambda items: None)
+    # load_corpora shuffles with random.Random(seed): keep the fixture order instead.
+    monkeypatch.setattr(data.random, "Random", lambda seed: NoShuffle())
     return entries
 
 

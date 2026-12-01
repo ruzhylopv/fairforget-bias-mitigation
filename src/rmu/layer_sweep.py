@@ -22,7 +22,7 @@ import torch
 from rmu.config import run_dir
 from rmu.data import load_corpora
 from rmu.unlearn import corpus_tag, get_args, get_parser, run_rmu, seed_everything
-from rmu.utils import get_params, load_model
+from rmu.utils import get_decoder_layers, get_params, load_model
 
 # Steps at the end of each run the sweep.csv row averages over.
 LAST_STEPS = 30
@@ -76,6 +76,14 @@ def append_row(path, row):
         writer.writerow(row)
 
 
+def done_layers(path):
+    """Layers that already have a row in sweep.csv (a resubmitted sweep skips them)."""
+    if not Path(path).exists():
+        return set()
+    with open(path, newline="", encoding="utf-8") as file:
+        return {int(float(row["layer"])) for row in csv.DictReader(file)}
+
+
 def trained_layers(layer):
     """Layers L-2..L, clamped at 0."""
     return list(range(max(0, layer - 2), layer + 1))
@@ -103,9 +111,11 @@ def get_sweep_args(argv=None):
     parser.add_argument(
         "--layers",
         type=str,
-        default="0,4,8,12,16,20,24,28,32,36,40,44,47",
-        help="Comma-separated hooked layers. --layer_id/--layer_ids are ignored: each layer L "
-        "trains L-2..L. --output_dir is the sweep folder (layer-XX/ subfolders inside).",
+        default=None,
+        help="Comma-separated hooked layers (default: every 4th layer of the model plus the "
+        "last, e.g. 0,4,...,44,47 for 48 layers). --layer_id/--layer_ids are ignored: each "
+        "layer L trains L-2..L. --output_dir is the sweep folder (layer-XX/ subfolders inside); "
+        "jobs with different --layers can share it, rows are appended to sweep.csv.",
     )
     # The sweep's fixed hyperparameters, so the job command stays short.
     parser.set_defaults(
@@ -114,28 +124,45 @@ def get_sweep_args(argv=None):
         beta=1.0,
         lr=5e-4,
         alpha="5",
-        max_num_batches=257,
+        max_num_batches=0,  # all batches
         verbose=True,
     )
     args = get_args(parser, argv)
-    args.layers = [int(layer) for layer in args.layers.split(",")]
+    if args.layers is not None:
+        args.layers = [int(layer) for layer in args.layers.split(",")]
     return args
+
+
+def default_layers(num_layers, step=4):
+    """Every ``step``-th layer from 0, plus the last layer."""
+    layers = list(range(0, num_layers, step))
+    if layers[-1] != num_layers - 1:
+        layers.append(num_layers - 1)
+    return layers
 
 
 def main(argv=None):
     args = get_sweep_args(argv)
     out = sweep_dir(args)
     out.mkdir(parents=True, exist_ok=True)
-    print(f"Layer sweep {args.layers} -> {out / 'sweep.csv'}")
 
     frozen_model, tokenizer = load_model(args.model_name_or_path)
     updated_model, _ = load_model(args.model_name_or_path)
+    if args.layers is None:
+        args.layers = default_layers(len(get_decoder_layers(frozen_model)))
+    print(f"Layer sweep {args.layers} -> {out / 'sweep.csv'}")
     forget_batches, retain_batches = load_corpora(
         args.forget_corpora, args.retain_corpora, batch_size=args.batch_size, split=args.split
     )
 
+    done = done_layers(out / "sweep.csv")
+    if done:
+        print(f"Already in sweep.csv, skipped: {sorted(done & set(args.layers))}")
+
     previous = []
     for layer in args.layers:
+        if layer in done:
+            continue
         restore_params(updated_model, frozen_model, previous, args.param_names)
         layer_args = Namespace(
             **{

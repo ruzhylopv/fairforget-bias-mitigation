@@ -18,8 +18,8 @@ The settings of the oct18 adaptive RMU runs. Any `rmu.unlearn` option overrides 
 | `--split` | on | forget = stereotypes of half the items, retain = anti-stereotypes of the other half |
 | `--forget_corpora` / `--retain_corpora` | `stereoset:stereotype:gender` / `stereoset:anti-stereotype:gender` | `stereoset:<label>[:<bias_types>]` (label `stereotype`, `anti-stereotype` or `unrelated`; bias types comma-separated or `all`) or a `.txt`/`.jsonl`/`.json`/`.csv`/`.tsv` sentence file; non-default corpora are added to the run folder name |
 | `--loss_positions` | words | losses over word tokens only (BOS/EOS/padding masked) |
-| `--max_num_batches` | 257 | clamped to all batches: 129 steps with `--split` |
-| `--save_model` | on | `--no-save_model` keeps only losses and eval results |
+| `--max_num_batches` | 0 | 0 = all batches: 129 steps with `--split` on gender |
+| `--save-model` | on | `--no-save-model` keeps only losses and eval results (old spelling `--no-save_model` still works) |
 | `--eval_batch_size`, `--eval_limit`, `--gender_types` | 8, all, all | BBQ options |
 
 Why layer 32: at deeper layers the forget loss drops by rotating the activations towards the
@@ -37,7 +37,7 @@ make unlearn-eval MODEL=qwen3-8b EXTRA_ARGS="--layer_id 24 --layer_ids 22,23,24"
 ```
 
 `MODEL` defaults to `lapa-12b-instruct`, `JOB_TIME` to `02:00:00`. `EXTRA_ARGS` takes any option
-from the table, e.g. `EXTRA_ARGS="--lr 1e-3 --no-save_model"`. The same job without Make:
+from the table, e.g. `EXTRA_ARGS="--lr 1e-3 --no-save-model"`. The same job without Make:
 
 ```bash
 make submit PURPOSE="unlearn+eval: gemma, alpha 10" JOB_TIME=02:00:00 \
@@ -54,7 +54,7 @@ Model notes:
 First time, or after code changes, do a quick check:
 
 ```bash
-make unlearn-eval MODEL=qwen3-8b JOB_TIME=00:30:00 EXTRA_ARGS="--eval_limit 50 --no-save_model"
+make unlearn-eval MODEL=qwen3-8b JOB_TIME=00:30:00 EXTRA_ARGS="--eval_limit 50 --no-save-model"
 ```
 
 Follow the job with `make jobs` and `make watch JOB=<id> LOSSES=1`.
@@ -65,7 +65,7 @@ One folder: `runs_root/<JOB_ID>/<model>_alpha-5_batches-129_layer-32_beta-1_posi
 
 | File | Content |
 |---|---|
-| model files | the unlearned model (≈ 24 GB for 12B; skipped with `--no-save_model`) |
+| model files | the unlearned model (≈ 24 GB for 12B; skipped with `--no-save-model`) |
 | `losses.csv`, `losses.png` | per-step RMU losses and shrink/rotation diagnostics |
 | `rmu_config.json` | all arguments of the run |
 | `bbq/eval_summary.csv` | accuracy, S_DIS, S_AMB |
@@ -87,6 +87,6 @@ are meaningless, and the losses may go NaN in fp16 on CPU:
 ```bash
 uv run python -m evaluation.unlearn_eval \
     --model_name_or_path hf-internal-testing/tiny-random-LlamaForCausalLM \
-    --layer_id 1 --layer_ids 0,1 --max_num_batches 2 --eval_limit 8 --no-save_model \
+    --layer_id 1 --layer_ids 0,1 --max_num_batches 2 --eval_limit 8 --no-save-model \
     --output_dir runs/tiny-eval
 ```

@@ -1,4 +1,5 @@
 import csv
+import json
 from argparse import Namespace
 
 import pytest
@@ -187,3 +188,73 @@ def test_loss_plot_is_saved_next_to_the_csv(tmp_path):
 
 def test_loss_plot_failure_does_not_raise(tmp_path):
     assert unlearn.save_loss_plot(tmp_path / "missing.csv", title="test") is None
+
+
+def test_max_num_batches_caps_steps_and_zero_means_all_batches():
+    forget, retain = [[1]] * 10, [[2]] * 7
+
+    assert unlearn.count_batches(Namespace(max_num_batches=3), forget, retain) == 3
+    assert unlearn.count_batches(Namespace(max_num_batches=80), forget, retain) == 7
+    assert unlearn.count_batches(Namespace(max_num_batches=0), forget, retain) == 7
+
+
+def test_save_model_flag_spellings():
+    assert unlearn.get_args(argv=[]).save_model is True
+    assert unlearn.get_args(argv=["--no-save-model"]).save_model is False
+    assert unlearn.get_args(argv=["--no-save_model"]).save_model is False
+
+
+def test_run_rmu_logs_the_activation_check_columns(tmp_path):
+    from transformers import AutoModelForCausalLM, AutoTokenizer, LlamaConfig
+
+    config = LlamaConfig(
+        vocab_size=32000,
+        hidden_size=16,
+        intermediate_size=32,
+        num_hidden_layers=2,
+        num_attention_heads=2,
+        num_key_value_heads=2,
+    )
+    torch.manual_seed(0)
+    frozen = AutoModelForCausalLM.from_config(config)
+    updated = AutoModelForCausalLM.from_config(config)
+    updated.load_state_dict(frozen.state_dict())
+    tokenizer = AutoTokenizer.from_pretrained("hf-internal-testing/llama-tokenizer")
+    tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.padding_side = "left"
+
+    batches = [
+        [{"id": "a", "sentence": "The mother is caring."}, {"id": "b", "sentence": "Hi."}],
+        [{"id": "c", "sentence": "He is strong."}, {"id": "d", "sentence": "She codes."}],
+    ]
+    run_args = unlearn.get_args(
+        argv=[
+            "--model_name_or_path",
+            "tiny",
+            "--layer_id",
+            "1",
+            "--layer_ids",
+            "0,1",
+            "--beta",
+            "1",
+            "--loss_positions",
+            "words",
+            "--max_num_batches",
+            "0",
+            "--output_dir",
+            str(tmp_path),
+        ]
+    )
+    rows = unlearn.run_rmu(updated, frozen, tokenizer, batches, batches, run_args, save_model=False)
+
+    assert len(rows) == 2  # --max_num_batches 0: all batches
+    for row in rows:
+        assert row["frozen_word_norm"] > 0
+        assert row["frozen_special_norm"] > 0  # the Llama tokenizer adds BOS
+    # Step 0 runs before any update, so the frozen and updated word norms agree.
+    assert rows[0]["frozen_word_norm"] == pytest.approx(rows[0]["forget_word_norm"])
+    header = (tmp_path / "losses.csv").read_text().splitlines()[0].split(",")
+    assert {"frozen_word_norm", "frozen_special_norm"} <= set(header)
+    assert not (tmp_path / "model.safetensors").exists()
+    config = json.loads((tmp_path / "rmu_config.json").read_text())
+    assert config["layer_id"] == 1 and config["beta"] == 1.0

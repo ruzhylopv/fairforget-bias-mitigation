@@ -26,7 +26,6 @@ from pathlib import Path
 
 from rmu.config import load_config, repo_path
 
-random.seed(42)
 STEREO_PATHS = [repo_path(path) for path in load_config()["data"]["stereoset_files"]]
 
 STEREOSET_LABELS = ("stereotype", "anti-stereotype", "unrelated")
@@ -51,9 +50,7 @@ def parse_corpus(spec):
     if spec.startswith("stereoset:"):
         parts = spec.split(":")
         if len(parts) not in (2, 3):
-            raise ValueError(
-                f"bad StereoSet corpus {spec!r}: use stereoset:<label>[:<bias_types>]"
-            )
+            raise ValueError(f"bad StereoSet corpus {spec!r}: use stereoset:<label>[:<bias_types>]")
         label = parts[1]
         if label not in STEREOSET_LABELS:
             raise ValueError(
@@ -151,10 +148,12 @@ def load_corpora(
     split: bool = True,
     cat_type: str = "intrasentence",
     paths=STEREO_PATHS,
+    seed: int = 42,
 ):
     """Forget and retain sentences for RMU, in batches.
 
-    StereoSet items are shuffled once (module-level seed). With ``split``, an item that both
+    StereoSet items are shuffled with ``random.Random(seed)``, so every call gives the same
+    order (seed 42 reproduces the oct18 runs). With ``split``, an item that both
     corpora could draw from goes to one side only: the first half of those items to forget,
     the second half to retain. Items only one corpus can use, and file corpora, are used in
     full. Without ``split`` both StereoSet corpora use all their items.
@@ -173,12 +172,10 @@ def load_corpora(
         for path in paths:
             items.extend(get_json_dict(path)["data"][cat_type])
         pool = [item for item in items if any(_matches(item, c["bias_types"]) for c in stereo)]
-        random.shuffle(pool)
+        random.Random(seed).shuffle(pool)
 
         if len(stereo) == 2 and split:
-            shared = [
-                item for item in pool if all(_matches(item, c["bias_types"]) for c in stereo)
-            ]
+            shared = [item for item in pool if all(_matches(item, c["bias_types"]) for c in stereo)]
             half = len(shared) // 2
             excluded = [
                 {id(item) for item in shared[half:]},  # forget side: not the retain half

@@ -1,4 +1,4 @@
-.PHONY: setup test lint format cluster-pull env smoke submit rq2 evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
+.PHONY: setup test lint format cluster-pull env smoke submit rq1 rq2 evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
 
 # ---- Laptop -------------------------------------------------------------
 
@@ -52,6 +52,20 @@ submit:
 	JOB_TIME=$(or $(JOB_TIME),01:00:00) JOB_CPUS=$(JOB_CPUS) JOB_DEPENDENCY=$(JOB_DEPENDENCY) \
 		slurm/submit.sh "$(PURPOSE)" $(CMD)
 
+# RQ1 short-paper experiments for one model and StereoSet category (docs/rq1.md): activation
+# check + RMU at two layers (paired / split) in one job, the layer sweep in another.
+# Submitting the same line again continues an interrupted run.
+#   make rq1 MODEL=lapa-12b-instruct BIAS=race                # both jobs
+#   make rq1 MODEL=lapa-12b-instruct BIAS=race STAGE=single   # or STAGE=sweep
+#   make rq1 MODEL=lapa-12b-instruct BIAS=race DRY_RUN=1      # only print the plan
+# Optional: SINGLE_TIME, SWEEP_TIME, SWEEP_PIECES=n, EXTRA_ARGS="--low 5 --high 24"
+rq1:
+	@test -n "$(BIAS)" || \
+		{ echo 'usage: make rq1 MODEL=<model> BIAS=gender|profession|race [STAGE=all|single|sweep] [DRY_RUN=1]'; exit 1; }
+	DRY_RUN=$(DRY_RUN) SINGLE_TIME=$(SINGLE_TIME) SWEEP_TIME=$(SWEEP_TIME) \
+		SWEEP_PIECES=$(SWEEP_PIECES) EXTRA_ARGS="$(EXTRA_ARGS)" \
+		slurm/rq1.sh $(MODEL) $(BIAS) $(if $(filter command line,$(origin STAGE)),$(STAGE),all)
+
 # RQ2 probing pipeline for one model and bias type (docs/rq2_probing.md): a GPU job for
 # everything up to gate 2, then the long null in a second job that starts only if the first
 # succeeded. Submitting the same line again continues an interrupted run.
@@ -83,7 +97,7 @@ evaluate:
 # Adaptive RMU (split, words, beta 1, lr 5e-4, alpha 5, layer 32) + BBQ eval of the result,
 # in one job (see docs/unlearn_eval.md). MODEL defaults to lapa-12b-instruct (set above).
 #   make unlearn-eval MODEL=qwen3-8b
-#   make unlearn-eval MODEL=gemma3-12b-it EXTRA_ARGS="--no-save_model"
+#   make unlearn-eval MODEL=gemma3-12b-it EXTRA_ARGS="--no-save-model"
 # Optional: JOB_TIME=02:00:00 (default), EXTRA_ARGS="..." (any rmu.unlearn / eval option)
 unlearn-eval:
 	$(MAKE) submit PURPOSE="unlearn+eval: adaptive RMU + BBQ on $(MODEL)" \
