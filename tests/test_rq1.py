@@ -143,11 +143,42 @@ def test_rq1_on_rq2_data_end_to_end(tmp_path, monkeypatch):
     assert {"val_forget_last_subtok_drift", "test_retain_words_norm_ratio",
             "wikitext_words_drift"} <= set(sweep.columns)  # fmt: skip
 
+    # One CSV per experiment in the category folder, named <model>-<bias>-<experiment>.csv.
+    names = {p.name for p in out.glob("*.csv")}
+    assert names == {
+        f"lapa-12b-instruct-race-{e}.csv"
+        for e in ("activation", "l0-paired", "l0-split", "l1-split", "sweep")
+    }
+    index = ["model", "bias", "data", "rotation", "experiment", "layer", "step"]
+    act = pd.read_csv(out / "lapa-12b-instruct-race-activation.csv")
+    assert list(act.columns[:6]) == index[:6] and list(act["layer"]) == [0, 1]
+    run = pd.read_csv(out / "lapa-12b-instruct-race-l1-split.csv")
+    assert list(run.columns[:7]) == index
+    assert set(run["experiment"]) == {"l1-split"} and set(run["layer"]) == {1}
+    assert (run[["model", "bias", "data", "rotation"]].iloc[0] == ["lapa-12b-instruct", "race",
+            "rq2", 0]).all()  # fmt: skip
+    steps = len(pd.read_csv(out / "l1-split" / "losses.csv"))
+    assert list(run["step"]) == list(range(steps + 1))  # training steps + the final drift row
+    assert run["loss"].iloc[:-1].notna().all() and pd.isna(run["loss"].iloc[-1])
+    assert run["val_forget_last_subtok_drift"].iloc[:-1].isna().all()
+    assert run["val_forget_last_subtok_drift"].iloc[-1] >= 0
+    assert {"wikitext_words_drift", "test_retain_words_norm_ratio"} <= set(run.columns)
+    sweep_csv = pd.read_csv(out / "lapa-12b-instruct-race-sweep.csv")
+    assert set(sweep_csv["experiment"]) == {"sweep"} and set(sweep_csv["layer"]) == {0, 1}
+    assert not sweep_csv.duplicated(["layer", "step"]).any()
+
     # Submitting again skips everything: no run writes a new losses.csv.
     stamps = {p: p.stat().st_mtime_ns for p in out.rglob("losses.csv")}
     rq1.main([*base, "--stage", "single"])
     rq1.main([*base, "--stage", "sweep", "--layers", "0,1"])
     assert {p: p.stat().st_mtime_ns for p in out.rglob("losses.csv")} == stamps
+
+    # --stage export rebuilds the same files without a model.
+    before = {p.name: p.read_text() for p in out.glob("*.csv")}
+    for p in out.glob("*.csv"):
+        p.unlink()
+    rq1.main([*base, "--stage", "export"])
+    assert {p.name: p.read_text() for p in out.glob("*.csv")} == before
 
 
 def test_rotations_spec():
@@ -165,3 +196,26 @@ def test_stereoset_data_keeps_the_old_layout(tmp_path):
     )  # fmt: skip
     assert rq1.plan(args) == {None: tmp_path / "m" / "gender"}
     assert rq1.rotation_argv(args, None) == []
+
+
+def test_each_stage_exports_only_its_own_files(tmp_path):
+    """The single and sweep jobs of a category run at the same time: they must not write the
+    same CSV."""
+    import pandas as pd
+
+    from rmu import rq1_export
+
+    losses = pd.DataFrame({"epoch": [0, 0], "step": [0, 1], "loss": [1.0, 0.5]})
+    for run in ("l7-paired", "sweep/layer-03"):
+        (tmp_path / run).mkdir(parents=True)
+        losses.to_csv(tmp_path / run / "losses.csv", index=False)
+    args = ("m", "race", "rq2", 0, [("l7-paired", 7)])
+
+    single = rq1_export.export(tmp_path, *args, parts=("single",))
+    sweep = rq1_export.export(tmp_path, *args, parts=("sweep",))
+
+    assert [p.name for p in single] == ["m-race-l7-paired.csv"]
+    assert [p.name for p in sweep] == ["m-race-sweep.csv"]
+    table = pd.read_csv(tmp_path / "m-race-sweep.csv")
+    assert list(table.columns) == [*rq1_export.INDEX, "loss"]
+    assert list(table["layer"]) == [3, 3] and "epoch" not in table.columns

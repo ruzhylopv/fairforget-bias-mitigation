@@ -11,6 +11,10 @@ saved model), into ``<out_root>/<model>/<bias>/rotation_<r>/``:
         l<LOW>-split/                     --split, layer LOW
         l<HIGH>-split/                    --split, layer HIGH
     --stage sweep    sweep/: python -m rmu.layer_sweep (split), every layer of the model
+    --stage export   only rewrite the CSVs below from what has finished (no GPU)
+
+Each stage ends by writing one CSV per experiment into the category folder
+(``rmu.rq1_export``): ``<model>-<bias>-{activation,l7-paired,l7-split,l32-split,sweep}.csv``.
 
 Data (``--data rq2``, the default; ``rmu.heldout``): RMU trains on the training targets of
 RQ2's rotation r (``--rotations``, default 0) and every run measures drift after training on the
@@ -32,7 +36,7 @@ import argparse
 import csv
 from pathlib import Path
 
-from rmu import activation_check, layer_sweep
+from rmu import activation_check, layer_sweep, rq1_export
 from rmu.config import get, resolve_model
 from rmu.heldout import drift_finished, load_run_data
 from rmu.unlearn import count_batches, get_args, run_rmu, seed_everything
@@ -127,7 +131,7 @@ def get_rq1_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--model_name_or_path", required=True)
     parser.add_argument("--bias", required=True, choices=BIASES)
-    parser.add_argument("--stage", required=True, choices=["single", "sweep"])
+    parser.add_argument("--stage", required=True, choices=["single", "sweep", "export"])
     parser.add_argument(
         "--data",
         choices=["rq2", "stereoset"],
@@ -280,15 +284,34 @@ def run_rotation(args, rotation, out, frozen_model, updated_model, tokenizer, pr
     return previous
 
 
+def export(args, rotation, out, parts=("single", "sweep")):
+    """One CSV per experiment of the category folder ``out`` (rmu.rq1_export); ``parts``
+    limits it to what the calling stage produced."""
+    runs = [(name, layer) for name, _, layer in single_runs(args.low, args.high)]
+    paths = rq1_export.export(
+        out, args.model_name_or_path, args.bias, args.data, rotation, runs, parts
+    )
+    for path in paths:
+        print(f"wrote {path}")
+
+
 def main(argv=None):
     args = get_rq1_args(argv)
     outs = plan(args)
+    if args.stage == "export":
+        for rotation, out in outs.items():
+            print(f"RQ1 {args.model_name_or_path} / {args.bias}: export CSVs in {out}")
+            if not args.dry_run and out.exists():
+                export(args, rotation, out)
+        return
     if args.stage == "single":
         runs = ", ".join(name for name, _, _ in single_runs(args.low, args.high))
         for out in outs.values():
             print(f"RQ1 {args.model_name_or_path} / {args.bias}: activation check, {runs} -> {out}")
         if not args.dry_run:
             run_single(args, outs)
+            for rotation, out in outs.items():
+                export(args, rotation, out, parts=("single",))
         return
     for rotation, out in outs.items():
         argv = sweep_argv(
@@ -303,6 +326,7 @@ def main(argv=None):
         print(f"RQ1 {args.model_name_or_path} / {args.bias}: {command}")
         if not args.dry_run:
             layer_sweep.main(argv)
+            export(args, rotation, out, parts=("sweep",))
 
 
 if __name__ == "__main__":

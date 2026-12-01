@@ -8,7 +8,9 @@
 #   sweep    the layer sweep (split), as SWEEP_PIECES jobs in a row
 #   all      (default) single and sweep, submitted side by side (they don't depend on each other)
 #
-# Outputs: <paths.runs_root>/rq1/<model>/<bias>/rotation_<r>/ (the same folder for every job).
+# Outputs: <paths.runs_root>/rq1/<model>/<bias>/rotation_<r>/ (the same folder for every job),
+# with one CSV per experiment: <model>-<bias>-{activation,l7-paired,l7-split,l32-split,sweep}.csv
+# (written by each job when it ends; `python -m rmu.rq1 ... --stage export` rebuilds them).
 # Finished parts are skipped, so submitting the same line again continues an interrupted run.
 # Before submitting, the plan is dry-run here on the login node.
 #

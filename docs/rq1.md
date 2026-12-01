@@ -77,6 +77,31 @@ The sweep covers every layer, so it includes RQ3's layers (`config/rq3/layers.ya
 gemma3 22, llama3.1 13, qwen3 19). Those are `hidden_states` indices; RMU's `--layer_id` is
 one lower (`rq3.common.decoder_layer_id`), e.g. lapa's RQ3 layer 20 is sweep layer 19.
 
+## Output: one CSV per experiment
+
+Each category folder (`<paths.runs_root>/rq1/<model>/<bias>/rotation_<r>/`) ends up with one
+file per experiment, named `<model>-<bias>-<experiment>.csv`:
+
+| File (Lapa, race) | One row per | Index columns |
+|---|---|---|
+| `lapa-12b-instruct-race-activation.csv` | layer | `model, bias, data, rotation, experiment, layer` |
+| `lapa-12b-instruct-race-l7-paired.csv` | step | `model, bias, data, rotation, experiment, layer, step` |
+| `lapa-12b-instruct-race-l7-split.csv` | step | same |
+| `lapa-12b-instruct-race-l32-split.csv` | step | same |
+| `lapa-12b-instruct-race-sweep.csv` | (layer, step) | same |
+
+`step` counts the updates applied so far. A row holds that step's training columns
+(`losses.csv`) and, where it was measured, the held-out and Wikitext drift (`drift.csv`, wide:
+`{set}_{position}_{drift,norm_ratio,cos_u,n}`). Both describe the model after `step` updates.
+The last row of each run (step = number of steps) holds only the drift after training.
+`rotation` is empty for `--data stereoset`.
+
+The single job writes the activation and single-layer files when it ends, the sweep job the
+sweep file, so the two jobs never write the same file. `python -m rmu.rq1 --model_name_or_path
+<model> --bias <bias> --stage export` rebuilds all of them from whatever has finished (login
+node, no GPU). The run subfolders (`l7-paired/`, `sweep/layer-XX/`, ...) stay: resubmitted jobs
+continue from them, and `scripts/rq1_report.py` reads them.
+
 ## Running it (JUPITER login node)
 
 ```bash
