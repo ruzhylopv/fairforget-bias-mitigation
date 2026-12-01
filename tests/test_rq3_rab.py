@@ -125,7 +125,10 @@ def test_rab_target_with_c_0_is_the_frozen_activation():
 
 def test_activation_drift_is_zero_for_the_same_activation_and_ignores_length():
     a = torch.randn(2, 3, HIDDEN)
-    assert activation_drift(a, a).abs().max() < 1e-6
+    assert (activation_drift(a, a) == 0).all()
+    b = a + 0.3 * torch.randn(2, 3, HIDDEN)
+    cos = torch.nn.functional.cosine_similarity(a.double(), b.double(), dim=-1)
+    torch.testing.assert_close(activation_drift(b, a).double(), 1 - cos, rtol=1e-5, atol=1e-7)
     assert activation_drift(3 * a, a).abs().max() < 1e-6
     assert activation_drift(-a, a).sub(2).abs().max() < 1e-6
 
@@ -383,9 +386,9 @@ def test_grid_is_every_combination_of_the_comma_lists():
         rab.finish_args(rab.get_parser().parse_args(["--model", MODEL, "--alpha_anti", "-1"]))
 
 
-def test_main_runs_on_a_fake_rq2_run_and_writes_run_json_and_params(tmp_path, monkeypatch):
-    import json
-
+def fake_tiny_rq2_run(tmp_path):
+    """A fake RQ2 run whose stored activations (layers 2-4) come from ``tiny_model()``, and a
+    direction file for layer 3. Returns (rq2_root, direction_file)."""
     from probing import io
     from probing.probe import save_folds
 
@@ -408,11 +411,17 @@ def test_main_runs_on_a_fake_rq2_run_and_writes_run_json_and_params(tmp_path, mo
     _direction_file(direction_file)
     z = dict(np.load(direction_file))
     np.savez(direction_file, **(z | {"layer": 3}))
+    return tmp_path / "rq2", direction_file
 
+
+def test_main_runs_on_a_fake_rq2_run_and_writes_run_json_and_params(tmp_path, monkeypatch):
+    import json
+
+    rq2_root, direction_file = fake_tiny_rq2_run(tmp_path)
     monkeypatch.setattr("rmu.utils.load_model", lambda name: (tiny_model(), WordTokenizer()))
     root = tmp_path / "runs"
     argv = [
-        "--model", MODEL, "--layer", "3", "--rq2_root", str(tmp_path / "rq2"),
+        "--model", MODEL, "--layer", "3", "--rq2_root", str(rq2_root),
         "--direction_file", str(direction_file), "--direction", "d2", "--c", "2,0",
         "--steps", "4", "--max_length", "16", "--weight_decay", "0", "--output_root", str(root),
     ]  # fmt: skip

@@ -1,4 +1,4 @@
-.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions rq3-rab evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
+.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions rq3-rab rq3-eval evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
 
 # ---- Laptop -------------------------------------------------------------
 
@@ -93,9 +93,22 @@ RQ3_RAB_ARGS = --model $(MODEL) --bias $(or $(BIAS),gender) --rotation $(or $(RO
 	--direction $(or $(DIRECTION),d1) --c $(or $(C),1) --alpha_anti $(or $(ALPHA_ANTI),20) \
 	--alpha_wiki $(or $(ALPHA_WIKI),20)$(if $(EXTRA_ARGS), $(EXTRA_ARGS))
 rq3-rab:
-	JOB_TIME=$(or $(JOB_TIME),01:00:00) JOB_NAME=rq3-rab \
+	JOB_TIME=$(or $(JOB_TIME),01:00:00) JOB_NAME=rq3-rab JOB_DEPENDENCY=$(JOB_DEPENDENCY) \
 		slurm/submit.sh "rq3 rab: $(RQ3_RAB_ARGS)" \
 		python -m rq3.rab $(RQ3_RAB_ARGS)
+
+# RQ3 card [3]: metrics of RAb runs / checkpoints (python -m rq3.evaluate) as a GPU job. RUNS: run
+# folders, a sweep folder (every finished run in it) or base, comma-separated. Evaluated runs
+# are skipped, so submit again after more runs finished. The table: {RUNS' folder}/metrics_summary.csv
+#   make rq3-eval RUNS=/e/scratch/.../runs/rq3-sweep-lapa-gender-r0 JOB_DEPENDENCY=afterany:<id>
+# Optional: MODEL (default lapa-12b-instruct), BIAS (gender), ROTATION (0), JOB_TIME (02:00:00),
+# EXTRA_ARGS (any rq3.evaluate option)
+rq3-eval:
+	@test -n "$(RUNS)" || { echo 'usage: make rq3-eval RUNS=<run or sweep folder>[,...]'; exit 1; }
+	JOB_TIME=$(or $(JOB_TIME),02:00:00) JOB_NAME=rq3-eval JOB_DEPENDENCY=$(JOB_DEPENDENCY) \
+		slurm/submit.sh "rq3 eval: $(MODEL) / $(or $(BIAS),gender) r$(or $(ROTATION),0): $(RUNS)" \
+		python -m rq3.evaluate --model $(MODEL) --bias $(or $(BIAS),gender) \
+		--rotation $(or $(ROTATION),0) --runs $(RUNS)$(if $(EXTRA_ARGS), $(EXTRA_ARGS))
 
 # Evaluate a model on the BBQ benchmark (defaults to MODEL=lapa-12b-instruct).
 # Usage:

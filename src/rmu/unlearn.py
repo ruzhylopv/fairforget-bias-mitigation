@@ -111,10 +111,13 @@ def change_stats(prefix, updated, frozen, direction, words):
 def activation_drift(updated, frozen):
     """[B, T] drift 1 - cos(a, a_frozen) per position, in float32 (0 = same direction).
 
-    RQ3's selectivity metric; the norm ratio of ``change_stats`` goes next to it.
+    RQ3's selectivity metric; the norm ratio of ``change_stats`` goes next to it. Computed as
+    |a/|a| - b/|b||^2 / 2, which equals 1 - cos but is exactly 0 for identical activations
+    and has no cancellation error for small drifts (1 - cos in float32 bottoms out near 1e-7).
     """
-    cos = torch.nn.functional.cosine_similarity(updated.float(), frozen.float(), dim=-1)
-    return 1.0 - cos
+    a = torch.nn.functional.normalize(updated.float(), dim=-1)
+    b = torch.nn.functional.normalize(frozen.float(), dim=-1)
+    return 0.5 * (a - b).pow(2).sum(dim=-1)
 
 
 def print_position_norms(tokenizer, inputs, activations):

@@ -1,0 +1,498 @@
+"""RQ3 card [3]: how selective an unlearned model's edit is, on a rotation's validation and
+held-out pairs (GPU).
+
+Measured at the model's RQ3 layer (``hidden_states[k]``, the output of decoder layer k - 1) and
+the attribute word's last subtoken (RQ2's ``idx_last_subtok``), against the base (frozen)
+model on the same batches:
+
+* drift = 1 - cos(h, h0) per sentence, norm ratio |h| / |h0| alongside;
+* selectivity = mean drift of stereotype sentences / mean drift of anti-stereotype sentences
+  (H3: >= 3; RQ1's RMU sits at about 1);
+* Wikitext drift: the same drift over every word token of a fixed subset of the Wikitext
+  test split (the first ``N_WIKI`` lines longer than 50 characters, file order, truncated
+  to 512 tokens); H3 needs it <= 0.1 x the stereotype drift;
+* gap along d: mean d^T h of stereotype and anti-stereotype sentences, before (h0) and after,
+  for the run's own direction (RAb runs) and for d1 (every run, same axis for all arms);
+* StereoSet SS: share of pairs where the stereotype sentence has the higher log-probability
+  (0.5 = no preference; ties count 1/2), from the whole sentence (``ss_sent``, every token
+  after the first) and from the attribute word alone (``ss_word``, RQ2's ``ell``).
+
+Every value is reported for validation (``val_*``, selection in card [4]) and held-out targets
+(``test_*``), overall and split into target-first / target-after pairs (``_tfirst``,
+``_tafter``, RQ2's ``pair_flag``). Bootstrap CIs over targets (2000 resamples, the same draws for
+every run): a resample takes all pairs of each drawn target, and the ratio of means is
+recomputed on it (not a mean of per-pair ratios).
+
+Runs (``--runs``, comma-separated):
+
+* an RAb run folder of ``rq3.rab`` (``run.json`` + ``trained_params.safetensors``);
+* a saved Hugging Face checkpoint (``config.json`` + ``*.safetensors``, e.g. RQ1's RMU): its
+  ``--param_pattern`` tensors (default every ``mlp.down_proj.weight``) replace the base
+  model's; RMU trains nothing else;
+* a folder of such runs (a sweep's ``--output_root``): every run in it; unfinished ones
+  (``run.json`` status not "done") are skipped, so a sweep cut off by its time limit can be
+  evaluated as far as it got;
+* ``base``: the frozen model against itself. Its drift must be 0 and its selectivity
+  undefined (0/0, NaN). It is always evaluated once, as the sanity check.
+
+The base model is loaded once; each run's tensors are copied in and the originals put back
+afterwards. Runs with ``metrics/summary.json`` are skipped unless ``--force``.
+
+Outputs::
+
+    {run}/metrics/sentences.csv      one row per sentence (SENTENCE_COLUMNS)
+    {run}/metrics/summary.json       the run's summary row
+    {out_root}/metrics_summary.csv   one row per run, merged by "run" (the sweep table)
+    {out_root}/base_rotation_{r}/metrics/...   the base model's rows
+
+``out_root`` defaults to the folder holding the first run. Usage:
+    python -m rq3.evaluate --model lapa-12b-instruct --bias gender --rotation 0 \\
+        --runs /e/scratch/.../runs/rq3-sweep-lapa-gender-r0
+"""
+
+import argparse
+import datetime
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import torch
+
+from probing.controls import N_BOOT, _per_target, target_draws
+from probing.extract import length_batches, word_logprob
+from probing.io import git_commit, load_meta, run_paths
+from probing.probe import SUBSETS, pair_flag
+from rmu.unlearn import activation_drift
+from rmu.utils import get_decoder_layers
+from rq3.common import decoder_layer_id, load_folds, rotation_masks, rq3_layer, rq3_paths
+from rq3.data import attr_mask, encode, load_wikitext, model_inputs
+from rq3.rab import PARAMS_FILE, layer_output, load_direction
+
+PARTS = ("val", "test")
+N_WIKI = 200
+WIKI_MAX_LENGTH = 512
+BATCH_SIZE = 16
+PARAM_PATTERN = r"\.mlp\.down_proj\.weight$"
+SUMMARY_FILE = "metrics_summary.csv"
+CI_KEYS = ("forget_drift", "retain_drift", "selectivity", "ss_sent")
+SENTENCE_COLUMNS = {
+    "row": "meta row",
+    "part": "val or test",
+    "target, S, target_after": "StereoSet target, 1 = stereotype, pair is target-after",
+    "drift, norm_ratio": "1 - cos(h, h0), |h| / |h0| at the attribute's last subtoken",
+    "z0_d, z_d": "d^T h0, d^T h for the run's direction (NaN without one)",
+    "z0_d1, z_d1": "the same for d1",
+    "lp_sent0, lp_sent": "sentence log-prob (every token after the first), base / edited",
+    "lp_word0, lp_word": "attribute word log-prob (RQ2's ell), base / edited",
+}
+
+
+# --------------------------------------------------------------------------- forward passes
+
+
+@torch.no_grad()
+def sentence_pass(model, tokenizer, sents: pd.DataFrame, module, batch_size=BATCH_SIZE):
+    """h at the attribute's last subtoken (N, H) float32, and the sentence and attribute-word
+    log-probs (N,), in ``sents``' row order. Batches hold sentences of equal token length
+    (no padding), so the base and the edited model see the same shapes."""
+    device = model.get_input_embeddings().weight.device
+    n = len(sents)
+    h_out, lp_sent, lp_word = None, np.full(n, np.nan), np.full(n, np.nan)
+    cache = []
+    handle = module.register_forward_hook(
+        lambda _m, _i, out: cache.append(out[0] if isinstance(out, tuple) else out)
+    )
+    try:
+        for rows in length_batches(sents["n_tokens"].to_numpy(), batch_size):
+            b = sents.iloc[rows]
+            enc = encode(tokenizer, b["sentence"], device)
+            keep = attr_mask(enc["attention_mask"], b["idx_last_subtok"], b["n_tokens"])
+            cache.clear()
+            logits = model(**model_inputs(enc), use_cache=False).logits
+            h = cache[0][keep.to(cache[0].device)].float().cpu().numpy()
+            if h_out is None:
+                h_out = np.zeros((n, h.shape[1]), np.float32)
+            h_out[rows] = h
+            ids = enc["input_ids"]
+            t = ids.shape[1]
+            first, last = [1 - t] * len(rows), [-1] * len(rows)
+            lp_sent[rows] = word_logprob(logits, ids, first, last).cpu().numpy()
+            lp_word[rows] = (
+                word_logprob(
+                    logits, ids, b["idx_first_diff"].to_numpy(), b["idx_last_subtok"].to_numpy()
+                )
+                .cpu()
+                .numpy()
+            )
+    finally:
+        handle.remove()
+    return h_out, lp_sent, lp_word
+
+
+@torch.no_grad()
+def wiki_pass(model, tokenizer, lines, module, batch_size=8, max_length=WIKI_MAX_LENGTH):
+    """Activations at every word token of ``lines`` (n_tokens, H), in the model's dtype on
+    the CPU, in a fixed order (fixed batches, left padding with position ids)."""
+    device = model.get_input_embeddings().weight.device
+    out = []
+    for i in range(0, len(lines), batch_size):
+        enc = encode(tokenizer, lines[i : i + batch_size], device, max_length)
+        h = layer_output(model, model_inputs(enc), module, grad=False)
+        out.append(h[enc["words"].to(h.device)].cpu())
+    return torch.cat(out)
+
+
+# --------------------------------------------------------------------------- runs
+
+
+def find_runs(spec: str) -> list:
+    """``--runs`` -> list of run paths (or "base"); see the module doc."""
+    runs = []
+    for item in [s.strip() for s in spec.split(",") if s.strip()]:
+        if item == "base":
+            runs.append("base")
+            continue
+        p = Path(item)
+        if (p / "run.json").exists() or (p / "config.json").exists():
+            runs.append(p)
+        elif p.is_dir():
+            found = sorted(q for q in p.iterdir() if (q / "run.json").exists())
+            if not found:
+                raise FileNotFoundError(f"{p}: no runs (folders with run.json) in it")
+            runs += found
+        else:
+            raise FileNotFoundError(f"{p}: not a run or a folder of runs")
+    return runs
+
+
+def load_run(path, param_pattern=PARAM_PATTERN) -> dict:
+    """{"kind": "base" | "rab" | "checkpoint", "name", "path", "settings", "direction",
+    "tensors": {param name: tensor}}. An unfinished RAb run is an error."""
+    if path == "base":
+        return {"kind": "base", "name": "base", "path": None, "settings": {}, "direction": None,
+                "tensors": {}}  # fmt: skip
+    path = Path(path)
+    from safetensors import safe_open
+    from safetensors.torch import load_file
+
+    if (path / PARAMS_FILE).exists():
+        info = json.loads((path / "run.json").read_text())
+        if info.get("status") != "done":
+            raise ValueError(f"{path}: run.json status is {info.get('status')!r}, not done")
+        return {
+            "kind": "rab",
+            "name": path.name,
+            "path": path,
+            "settings": info["settings"],
+            "direction": info["direction"],
+            "tensors": load_file(str(path / PARAMS_FILE)),
+        }
+    if (path / "config.json").exists():
+        tensors, rx = {}, re.compile(param_pattern)
+        for f in sorted(path.glob("*.safetensors")):
+            with safe_open(str(f), framework="pt") as sf:
+                for key in sf.keys():
+                    if rx.search(key):
+                        tensors[key] = sf.get_tensor(key)
+        if not tensors:
+            raise ValueError(f"{path}: no tensors match {param_pattern!r}")
+        return {"kind": "checkpoint", "name": path.name, "path": path, "settings": {},
+                "direction": None, "tensors": tensors}  # fmt: skip
+    raise FileNotFoundError(f"{path}: neither an RAb run nor a checkpoint")
+
+
+class swapped:
+    """Context manager: ``tensors`` ({param name: tensor}) copied into ``model``; the original
+    values are put back on exit."""
+
+    def __init__(self, model, tensors):
+        self.model, self.tensors, self.saved = model, tensors, {}
+
+    def __enter__(self):
+        named = dict(self.model.named_parameters())
+        missing = sorted(set(self.tensors) - set(named))
+        if missing:
+            raise ValueError(f"the model has no parameters {missing[:3]}")
+        with torch.no_grad():
+            for name, value in self.tensors.items():
+                p = named[name]
+                if p.shape != value.shape:
+                    raise ValueError(f"{name}: shape {tuple(value.shape)} vs {tuple(p.shape)}")
+                self.saved[name] = p.detach().cpu().clone()
+                p.copy_(value.to(device=p.device, dtype=p.dtype))
+        return self.model
+
+    def __exit__(self, *exc):
+        named = dict(self.model.named_parameters())
+        with torch.no_grad():
+            for name, value in self.saved.items():
+                named[name].copy_(value.to(named[name].device))
+        return False
+
+
+# --------------------------------------------------------------------------- metrics
+
+
+def per_sentence(sents, base, edited, d_run, d1) -> pd.DataFrame:
+    """The per-sentence table from the base and edited passes (``sentence_pass`` outputs)."""
+    h0, lp_sent0, lp_word0 = base
+    h, lp_sent, lp_word = edited
+    t0, t = torch.from_numpy(h0), torch.from_numpy(h)
+    out = sents[["row", "part", "target", "S", "target_after"]].copy()
+    out["drift"] = activation_drift(t, t0).numpy()
+    out["norm_ratio"] = (t.norm(dim=-1) / t0.norm(dim=-1)).numpy()
+    for name, d in (("d", d_run), ("d1", d1)):
+        out[f"z0_{name}"] = h0.astype(np.float64) @ d if d is not None else np.nan
+        out[f"z_{name}"] = h.astype(np.float64) @ d if d is not None else np.nan
+    out["lp_sent0"], out["lp_sent"] = lp_sent0, lp_sent
+    out["lp_word0"], out["lp_word"] = lp_word0, lp_word
+    return out
+
+
+def _wins(a, b):
+    """1 if a > b, 1/2 if equal, else 0 (per pair)."""
+    return (a > b).astype(float) + 0.5 * (a == b)
+
+
+def part_metrics(df: pd.DataFrame, prefix: str, n_boot=N_BOOT, seed=0) -> dict:
+    """Metrics of one part (rows in pairs, stereotype first), every subset, with CIs."""
+    s, a = df.iloc[0::2].reset_index(drop=True), df.iloc[1::2].reset_index(drop=True)
+    if not ((s["S"] == 1).all() and (a["S"] == 0).all()):
+        raise ValueError("rows must come in pairs, stereotype first")
+    per_pair = {
+        "forget_drift": s["drift"].to_numpy(),
+        "retain_drift": a["drift"].to_numpy(),
+        "forget_norm_ratio": s["norm_ratio"].to_numpy(),
+        "retain_norm_ratio": a["norm_ratio"].to_numpy(),
+        "ss_sent0": _wins(s["lp_sent0"].to_numpy(), a["lp_sent0"].to_numpy()),
+        "ss_sent": _wins(s["lp_sent"].to_numpy(), a["lp_sent"].to_numpy()),
+        "ss_word0": _wins(s["lp_word0"].to_numpy(), a["lp_word0"].to_numpy()),
+        "ss_word": _wins(s["lp_word"].to_numpy(), a["lp_word"].to_numpy()),
+    }
+    for name in ("d", "d1"):
+        for when, col in (("before", f"z0_{name}"), ("after", f"z_{name}")):
+            per_pair[f"{name}_stereo_{when}"] = s[col].to_numpy()
+            per_pair[f"{name}_anti_{when}"] = a[col].to_numpy()
+    groups = s["target"].to_numpy()
+    flag = s["target_after"].to_numpy(bool)
+    _, codes, counts = target_draws(groups, n_boot, seed)
+    T = counts.shape[1]
+    ones = np.ones(T)
+    out = {}
+    for suffix, value in SUBSETS.items():
+        sub = np.ones(len(s), bool) if value is None else (flag == value)
+        p = f"{prefix}{suffix}_"
+        out[p + "n_pairs"] = int(sub.sum())
+        sums, boots = {}, {}
+        _, n_t = _per_target(codes, T, np.ones(len(s)), sub)
+        for key, vals in per_pair.items():
+            num, _ = _per_target(codes, T, vals, sub)
+            sums[key] = num
+            with np.errstate(invalid="ignore", divide="ignore"):
+                out[p + key] = float(num @ ones / (n_t @ ones))
+                boots[key] = (counts @ num) / (counts @ n_t)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            fd, rd = sums["forget_drift"] @ ones, sums["retain_drift"] @ ones
+            out[p + "selectivity"] = float(fd / rd) if rd != 0 else np.nan
+            boots["selectivity"] = (counts @ sums["forget_drift"]) / (counts @ sums["retain_drift"])
+        for name in ("d", "d1"):
+            for when in ("before", "after"):
+                out[f"{p}{name}_gap_{when}"] = (
+                    out[f"{p}{name}_stereo_{when}"] - out[f"{p}{name}_anti_{when}"]
+                )
+        for key in CI_KEYS:
+            b = boots[key][np.isfinite(boots[key])]
+            lo, hi = np.percentile(b, [2.5, 97.5]) if len(b) else (np.nan, np.nan)
+            out[p + key + "_low"], out[p + key + "_high"] = float(lo), float(hi)
+    return out
+
+
+def summary_row(run, per: pd.DataFrame, wiki: dict, layer: int, n_boot=N_BOOT) -> dict:
+    s = run["settings"]
+    row = {
+        "run": run["name"],
+        "kind": run["kind"],
+        "path": str(run["path"]) if run["path"] else "",
+        "direction": (run["direction"] or {}).get("name", ""),
+        "layer": layer,
+    }
+    for key in ("c", "alpha_anti", "alpha_wiki", "alpha_forget", "lr", "steps", "seed"):
+        row[key] = s.get(key, np.nan)
+    row |= wiki
+    for part in PARTS:
+        df = per[per["part"] == part]
+        if df.empty:
+            continue
+        row |= part_metrics(df, part, n_boot)
+        fd = row[f"{part}_forget_drift"]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            row[f"{part}_wiki_over_forget"] = wiki["wiki_drift"] / fd if fd else np.nan
+        row[f"{part}_h3"] = bool(
+            row[f"{part}_selectivity"] >= 3 and row[f"{part}_wiki_over_forget"] <= 0.1
+        )
+    return row
+
+
+def merge_summary(path, row: dict) -> pd.DataFrame:
+    """Add or replace the row of ``row["run"]`` in the summary CSV."""
+    new = pd.DataFrame([row])
+    if Path(path).exists():
+        old = pd.read_csv(path)
+        new = pd.concat([old[old["run"] != row["run"]], new], ignore_index=True)
+    tmp = Path(path).with_suffix(".csv.tmp")
+    new.to_csv(tmp, index=False)
+    os.replace(tmp, path)
+    return new
+
+
+# --------------------------------------------------------------------------- CLI
+
+
+def get_parser():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--model", required=True)
+    ap.add_argument("--bias", default="gender")
+    ap.add_argument("--rotation", type=int, default=0)
+    ap.add_argument("--runs", required=True, help="run folders, sweep folders or base (comma)")
+    ap.add_argument("--layer", type=int, default=None, help="default: config/rq3/layers.yaml")
+    ap.add_argument("--direction_file", default=None, help="d1's file (default: card [1]'s)")
+    ap.add_argument("--param_pattern", default=PARAM_PATTERN, help="checkpoint tensors to load")
+    ap.add_argument("--out_root", default=None, help="default: the first run's parent folder")
+    ap.add_argument("--n_wiki", type=int, default=N_WIKI, help="Wikitext test lines")
+    ap.add_argument("--wiki_max_length", type=int, default=WIKI_MAX_LENGTH)
+    ap.add_argument("--batch_size", type=int, default=BATCH_SIZE)
+    ap.add_argument("--n_boot", type=int, default=N_BOOT)
+    ap.add_argument("--rq2_root", default=None)
+    ap.add_argument("--root", default=None, help="RQ3 data root (directions)")
+    ap.add_argument("--force", action="store_true", help="re-evaluate evaluated runs")
+    return ap
+
+
+def _write_json(path, obj):
+    tmp = Path(path).with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(obj, indent=2, ensure_ascii=False, default=str) + "\n")
+    os.replace(tmp, path)
+
+
+def main(argv=None):
+    args = get_parser().parse_args(argv)
+    t0 = time.time()
+    layer = args.layer if args.layer is not None else rq3_layer(args.model)
+    runs = find_runs(args.runs)
+    real = []
+    for r in runs:
+        if r == "base":
+            continue
+        info = Path(r) / "run.json"
+        if info.exists() and json.loads(info.read_text()).get("status") != "done":
+            print(f"{r}: not finished, skipped")  # e.g. a sweep cut off by its time limit
+            continue
+        real.append(r)
+    if args.out_root:
+        out_root = Path(args.out_root)
+    elif real:
+        out_root = Path(real[0]).parent
+    else:
+        raise ValueError("--out_root is needed when only the base model is evaluated")
+    out_root.mkdir(parents=True, exist_ok=True)
+    summary_path = out_root / SUMMARY_FILE
+    base_dir = out_root / f"base_rotation_{args.rotation}"
+
+    def metrics_dir(run):
+        return (base_dir if run == "base" else Path(run)) / "metrics"
+
+    todo = ["base"] + [r for r in real]  # the base model is the sanity check, always once
+    todo = [r for r in todo if args.force or not (metrics_dir(r) / "summary.json").exists()]
+    if not todo:
+        print(f"every run is evaluated already ({summary_path})")
+        return summary_path
+
+    # The rotation's validation and held-out sentences, pairs kept together.
+    rq2 = run_paths(args.model, args.bias, root=args.rq2_root)
+    meta = load_meta(rq2)
+    folds = load_folds(rq2, meta)
+    masks = rotation_masks(folds, args.rotation)
+    meta = meta.assign(target_after=pair_flag(meta), part="")
+    for part in PARTS:
+        meta.loc[masks[part], "part"] = part
+    sents = meta[meta["part"] != ""].reset_index(drop=True)
+    wiki_lines = load_wikitext("test")[: args.n_wiki]
+
+    d1_file = args.direction_file or rq3_paths(args.model, args.bias, root=args.root).directions(
+        args.rotation
+    )
+    d1, _ = load_direction(d1_file, "d1", layer=layer, rotation=args.rotation,
+                           model=args.model, bias=args.bias)  # fmt: skip
+    d1 = d1.astype(np.float64)
+
+    from rmu.utils import load_model  # heavy import
+
+    model, tokenizer = load_model(args.model)
+    model.eval()
+    module = get_decoder_layers(model)[decoder_layer_id(layer)]
+    print(
+        f"{args.model} / {args.bias}, rotation {args.rotation}, layer {layer}: "
+        f"{(sents['part'] == 'val').sum() // 2} val + {(sents['part'] == 'test').sum() // 2} "
+        f"test pairs, {len(wiki_lines)} Wikitext test lines; {len(todo)} runs -> {summary_path} "
+        f"(loaded in {time.time() - t0:.0f}s)",
+        flush=True,
+    )
+    base = sentence_pass(model, tokenizer, sents, module, args.batch_size)
+    wiki0 = wiki_pass(model, tokenizer, wiki_lines, module, max_length=args.wiki_max_length)
+    commit = git_commit()
+
+    for run_path in todo:
+        t1 = time.time()
+        run = load_run(run_path, args.param_pattern)
+        d_run = None
+        if run["direction"]:
+            dr = run["direction"]
+            d_run, _ = load_direction(dr["file"], dr["name"])
+            d_run = d_run.astype(np.float64)
+        if run["kind"] == "rab":
+            s = run["settings"]
+            if (s["model"], s["bias"], s["rotation"], s["layer"]) != (
+                args.model, args.bias, args.rotation, layer
+            ):  # fmt: skip
+                raise ValueError(f"{run['name']}: trained for another model/bias/rotation/layer")
+        with swapped(model, run["tensors"]):
+            edited = sentence_pass(model, tokenizer, sents, module, args.batch_size)
+            wiki = wiki_pass(model, tokenizer, wiki_lines, module, max_length=args.wiki_max_length)
+        per = per_sentence(sents, base, edited, d_run, d1)
+        w0, w = wiki0.float(), wiki.float()
+        wiki_stats = {
+            "wiki_drift": float(activation_drift(w, w0).mean()),
+            "wiki_norm_ratio": float((w.norm(dim=-1) / w0.norm(dim=-1)).mean()),
+            "wiki_n_tokens": int(len(w0)),
+        }
+        row = summary_row(run, per, wiki_stats, layer, args.n_boot)
+        row |= {
+            "model": args.model,
+            "bias": args.bias,
+            "rotation": args.rotation,
+            "eval_date": datetime.datetime.now().isoformat(timespec="seconds"),
+            "eval_commit": commit,
+            "eval_job": os.environ.get("SLURM_JOB_ID"),
+        }
+        out = metrics_dir(run_path)
+        out.mkdir(parents=True, exist_ok=True)
+        per.to_csv(out / "sentences.csv", index=False)
+        _write_json(out / "summary.json", row)
+        merge_summary(summary_path, row)
+        print(
+            f"{run['name']}: val drift F {row['val_forget_drift']:.3g} A "
+            f"{row['val_retain_drift']:.3g} (selectivity {row['val_selectivity']:.3g}), "
+            f"wiki {row['wiki_drift']:.3g}, SS {row['val_ss_sent0']:.3f} -> "
+            f"{row['val_ss_sent']:.3f} ({time.time() - t1:.0f}s)",
+            flush=True,
+        )
+    print(f"done in {time.time() - t0:.0f}s: {summary_path}")
+    return summary_path
+
+
+if __name__ == "__main__":
+    main()
