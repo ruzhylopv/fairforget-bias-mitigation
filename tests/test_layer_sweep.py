@@ -105,5 +105,23 @@ def test_sweep_defaults_are_the_agreed_hyperparameters():
         1.0,
         5e-4,
         [5.0],
-        257,
+        0,
     )
+
+
+def test_layers_default_to_every_layer_of_the_model():
+    assert layer_sweep.get_sweep_args([]).layers is None  # filled in from the model in main()
+    assert layer_sweep.default_layers(48) == list(range(48))
+    assert layer_sweep.default_layers(36) == list(range(36))
+    # A coarser step still ends at the last layer.
+    assert layer_sweep.default_layers(48, step=4) == [*range(0, 48, 4), 47]
+    assert layer_sweep.default_layers(5, step=4) == [0, 4]
+
+
+def test_done_layers_reads_the_rows_already_written(tmp_path):
+    path = tmp_path / "sweep.csv"
+    assert layer_sweep.done_layers(path) == set()
+    layer_sweep.append_row(path, {"layer": 0, "forget_k": 0.8})
+    layer_sweep.append_row(path, {"layer": 47, "forget_k": 0.9})
+
+    assert layer_sweep.done_layers(path) == {0, 47}

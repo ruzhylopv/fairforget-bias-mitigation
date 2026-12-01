@@ -33,12 +33,18 @@ def test_defaults_can_be_overridden():
             "24",
             "--layer_ids",
             "22,23,24",
-            "--no-save_model",
+            "--no-save-model",
         ]
     )
 
     assert args.layer_id == 24
     assert args.layer_ids == [22, 23, 24]
+    assert args.save_model is False
+
+
+def test_old_no_save_model_spelling_still_works():
+    args = get_pipeline_args(["--model_name_or_path", "qwen3-8b", "--no-save_model"])
+
     assert args.save_model is False
 
 

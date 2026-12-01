@@ -20,9 +20,9 @@ import numpy as np
 import torch
 
 from rmu.config import run_dir
-from rmu.data import get_stereoset_data
-from rmu.unlearn import get_args, get_parser, run_rmu, seed_everything
-from rmu.utils import get_params, load_model
+from rmu.heldout import final_drift, load_run_data
+from rmu.unlearn import corpus_tag, get_args, get_parser, run_rmu, seed_everything
+from rmu.utils import get_decoder_layers, get_params, load_model
 
 # Steps at the end of each run the sweep.csv row averages over.
 LAST_STEPS = 30
@@ -76,6 +76,14 @@ def append_row(path, row):
         writer.writerow(row)
 
 
+def done_layers(path):
+    """Layers that already have a row in sweep.csv (a resubmitted sweep skips them)."""
+    if not Path(path).exists():
+        return set()
+    with open(path, newline="", encoding="utf-8") as file:
+        return {int(float(row["layer"])) for row in csv.DictReader(file)}
+
+
 def trained_layers(layer):
     """Layers L-2..L, clamped at 0."""
     return list(range(max(0, layer - 2), layer + 1))
@@ -94,7 +102,7 @@ def restore_params(updated_model, frozen_model, layer_ids, param_names):
 def sweep_dir(args):
     if args.output_dir:
         return Path(args.output_dir)
-    return run_dir() / f"{Path(args.model_name_or_path).name}_layer-sweep"
+    return run_dir() / f"{Path(args.model_name_or_path).name}_layer-sweep{corpus_tag(args)}"
 
 
 def get_sweep_args(argv=None):
@@ -103,9 +111,11 @@ def get_sweep_args(argv=None):
     parser.add_argument(
         "--layers",
         type=str,
-        default="0,4,8,12,16,20,24,28,32,36,40,44,47",
-        help="Comma-separated hooked layers. --layer_id/--layer_ids are ignored: each layer L "
-        "trains L-2..L. --output_dir is the sweep folder (layer-XX/ subfolders inside).",
+        default=None,
+        help="Comma-separated hooked layers (default: every layer of the model, 0..n-1). "
+        "--layer_id/--layer_ids are ignored: each "
+        "layer L trains L-2..L. --output_dir is the sweep folder (layer-XX/ subfolders inside); "
+        "jobs with different --layers can share it, rows are appended to sweep.csv.",
     )
     # The sweep's fixed hyperparameters, so the job command stays short.
     parser.set_defaults(
@@ -114,28 +124,44 @@ def get_sweep_args(argv=None):
         beta=1.0,
         lr=5e-4,
         alpha="5",
-        max_num_batches=257,
+        max_num_batches=0,  # all batches
         verbose=True,
     )
     args = get_args(parser, argv)
-    args.layers = [int(layer) for layer in args.layers.split(",")]
+    if args.layers is not None:
+        args.layers = [int(layer) for layer in args.layers.split(",")]
     return args
+
+
+def default_layers(num_layers, step=1):
+    """Every ``step``-th layer from 0, plus the last layer."""
+    layers = list(range(0, num_layers, step))
+    if layers[-1] != num_layers - 1:
+        layers.append(num_layers - 1)
+    return layers
 
 
 def main(argv=None):
     args = get_sweep_args(argv)
     out = sweep_dir(args)
     out.mkdir(parents=True, exist_ok=True)
-    print(f"Layer sweep {args.layers} -> {out / 'sweep.csv'}")
 
     frozen_model, tokenizer = load_model(args.model_name_or_path)
     updated_model, _ = load_model(args.model_name_or_path)
-    forget_batches, retain_batches = get_stereoset_data(
-        batch_size=args.batch_size, split=args.split
-    )
+    if args.layers is None:
+        args.layers = default_layers(len(get_decoder_layers(frozen_model)))
+    print(f"Layer sweep {args.layers} -> {out / 'sweep.csv'}")
+    # With --rq2_rotation: the rotation's training pairs, and held-out sets + Wikitext as evals.
+    forget_batches, retain_batches, evals = load_run_data(args)
+
+    done = done_layers(out / "sweep.csv")
+    if done:
+        print(f"Already in sweep.csv, skipped: {sorted(done & set(args.layers))}")
 
     previous = []
     for layer in args.layers:
+        if layer in done:
+            continue
         restore_params(updated_model, frozen_model, previous, args.param_names)
         layer_args = Namespace(
             **{
@@ -155,10 +181,16 @@ def main(argv=None):
             retain_batches,
             layer_args,
             save_model=False,
+            evals=evals,
+            eval_every=args.eval_every,
         )
         previous = layer_args.layer_ids
         # Written right away: a job killed at the time limit keeps the finished layers.
         summary = summarize_layer(layer, rows)
+        if evals:
+            # Held-out and Wikitext drift after the last step (val/test x forget/retain x
+            # words/last_subtok, wikitext_words).
+            summary.update(final_drift(Path(layer_args.output_dir) / "drift.csv"))
         append_row(out / "sweep.csv", summary)
         print(f"==== layer {layer}: " + ", ".join(f"{k}={v:.4g}" for k, v in summary.items()))
 

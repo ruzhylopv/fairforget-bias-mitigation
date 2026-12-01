@@ -13,6 +13,9 @@ paths:
   # RQ2 probing: big files per run in {rq2_root}/{bias}/{model}/ (meta.csv, acts/, probes/),
   # see probing.io.run_paths and docs/rq2_probing.md.
   rq2_root: /e/project1/e-dev-2026d09-075/fairforget-bias-mitigation/results/rq2-probing
+  # RQ3 (RAb with RQ2 directions): big files per run in {rq3_root}/{bias}/{model}/
+  # (directions/, ...), see rq3.common.
+  rq3_root: /e/project1/e-dev-2026d09-075/fairforget-bias-mitigation/results/rq3
   # Intermediate checkpoints and logs, one folder per Slurm job. Files older than 90 days are deleted.
   runs_root: /e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs
   # Shared log of submitted jobs for the grant usage report. (Team-specific)
@@ -36,3 +39,7 @@ data:
   bbq_files:
     - data/bbq/raw/Gender_identity.jsonl
   bbq_metadata: data/bbq/raw/additional_metadata.csv
+  # RQ1 Wikitext drift: WikiText-2 raw test split, one paragraph per line
+  # (scripts/fetch_wikitext.py); the first wikitext_max_paragraphs are measured.
+  wikitext_test: data/wikitext/wikitext-2-raw-v1-test.txt
+  wikitext_max_paragraphs: 512

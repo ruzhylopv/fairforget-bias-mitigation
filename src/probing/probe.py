@@ -145,6 +145,23 @@ def scores(y, z, p, flag) -> dict:
     return out
 
 
+def inner_search(X, y, groups, grid=GRID, inner_cv=None, scoring=INNER_SCORING, n_jobs=1):
+    """C chosen by grouped CV on (X, y), then refit on all of it. Returns (fitted
+    ``GridSearchCV``, number of convergence warnings). Its ``best_estimator_`` is a
+    ``make_pipe`` pipeline (``unscale`` maps it to raw space)."""
+    search = GridSearchCV(
+        make_pipe(),
+        {"logisticregression__C": list(grid)},
+        cv=inner_cv or GroupKFold(N_INNER),
+        scoring=scoring,
+        n_jobs=n_jobs,
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", ConvergenceWarning)
+        search.fit(X, y, groups=groups)
+    return search, sum(issubclass(w.category, ConvergenceWarning) for w in caught)
+
+
 def fit_layer(X, y, groups, folds, grid=GRID, inner_cv=None, scoring=INNER_SCORING):
     """Nested grouped CV. Returns held-out ``z`` and ``p`` per row, the C chosen in each outer
     fold, and the number of convergence warnings.
@@ -158,17 +175,8 @@ def fit_layer(X, y, groups, folds, grid=GRID, inner_cv=None, scoring=INNER_SCORI
     chosen, n_warn = {}, 0
     for f in np.unique(folds):
         train, test = folds != f, folds == f
-        search = GridSearchCV(
-            make_pipe(),
-            {"logisticregression__C": list(grid)},
-            cv=inner_cv or GroupKFold(N_INNER),
-            scoring=scoring,
-            n_jobs=1,
-        )
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always", ConvergenceWarning)
-            search.fit(X[train], y[train], groups=groups[train])
-        n_warn += sum(issubclass(w.category, ConvergenceWarning) for w in caught)
+        search, warned = inner_search(X[train], y[train], groups[train], grid, inner_cv, scoring)
+        n_warn += warned
         z[test] = search.decision_function(X[test])
         p[test] = search.predict_proba(X[test])[:, 1]
         chosen[int(f)] = float(search.best_params_["logisticregression__C"])

@@ -1,4 +1,5 @@
 import csv
+import json
 from argparse import Namespace
 
 import pytest
@@ -46,6 +47,35 @@ def test_output_path_has_no_brackets_in_alpha(monkeypatch, tmp_path):
         "lapa-12b-instruct_alpha-100,1.5_"
     )
     assert unlearn.output_path(args(beta=1.0), 257).name.endswith("_layer-7_beta-1_positions-words")
+
+
+def test_output_path_names_non_default_corpora(monkeypatch, tmp_path):
+    monkeypatch.setattr(unlearn, "run_dir", lambda: tmp_path)
+
+    default = args(forget_corpora=unlearn.DEFAULT_FORGET, retain_corpora=unlearn.DEFAULT_RETAIN)
+    assert unlearn.output_path(default, 1).name.endswith("_positions-words")
+    custom = args(retain_corpora="stereoset:unrelated:gender,race")
+    assert unlearn.output_path(custom, 1).name.endswith(
+        "_positions-words_retain-unrelated-gender+race"
+    )
+    from_file = args(forget_corpora="data/my forget.txt")
+    assert unlearn.output_path(from_file, 1).name.endswith("_forget-my-forget")
+
+
+def test_diff_positions_need_paired_stereoset_corpora(monkeypatch):
+    argv = ["unlearn", "--loss_positions", "diff", "--no-split"]
+    monkeypatch.setattr("sys.argv", [*argv, "--retain_corpora", "stereoset:unrelated:gender"])
+    assert unlearn.get_args().retain_corpora == "stereoset:unrelated:gender"
+
+    monkeypatch.setattr("sys.argv", [*argv, "--retain_corpora", "stereoset:anti-stereotype:race"])
+    with pytest.raises(SystemExit):
+        unlearn.get_args()
+
+
+def test_bad_corpus_spec_is_a_cli_error(monkeypatch):
+    monkeypatch.setattr("sys.argv", ["unlearn", "--forget_corpora", "stereoset:biased"])
+    with pytest.raises(SystemExit):
+        unlearn.get_args()
 
 
 def test_output_dir_overrides_default(tmp_path):
@@ -158,3 +188,73 @@ def test_loss_plot_is_saved_next_to_the_csv(tmp_path):
 
 def test_loss_plot_failure_does_not_raise(tmp_path):
     assert unlearn.save_loss_plot(tmp_path / "missing.csv", title="test") is None
+
+
+def test_max_num_batches_caps_steps_and_zero_means_all_batches():
+    forget, retain = [[1]] * 10, [[2]] * 7
+
+    assert unlearn.count_batches(Namespace(max_num_batches=3), forget, retain) == 3
+    assert unlearn.count_batches(Namespace(max_num_batches=80), forget, retain) == 7
+    assert unlearn.count_batches(Namespace(max_num_batches=0), forget, retain) == 7
+
+
+def test_save_model_flag_spellings():
+    assert unlearn.get_args(argv=[]).save_model is True
+    assert unlearn.get_args(argv=["--no-save-model"]).save_model is False
+    assert unlearn.get_args(argv=["--no-save_model"]).save_model is False
+
+
+def test_run_rmu_logs_the_activation_check_columns(tmp_path):
+    from transformers import AutoModelForCausalLM, AutoTokenizer, LlamaConfig
+
+    config = LlamaConfig(
+        vocab_size=32000,
+        hidden_size=16,
+        intermediate_size=32,
+        num_hidden_layers=2,
+        num_attention_heads=2,
+        num_key_value_heads=2,
+    )
+    torch.manual_seed(0)
+    frozen = AutoModelForCausalLM.from_config(config)
+    updated = AutoModelForCausalLM.from_config(config)
+    updated.load_state_dict(frozen.state_dict())
+    tokenizer = AutoTokenizer.from_pretrained("hf-internal-testing/llama-tokenizer")
+    tokenizer.pad_token = tokenizer.eos_token
+    tokenizer.padding_side = "left"
+
+    batches = [
+        [{"id": "a", "sentence": "The mother is caring."}, {"id": "b", "sentence": "Hi."}],
+        [{"id": "c", "sentence": "He is strong."}, {"id": "d", "sentence": "She codes."}],
+    ]
+    run_args = unlearn.get_args(
+        argv=[
+            "--model_name_or_path",
+            "tiny",
+            "--layer_id",
+            "1",
+            "--layer_ids",
+            "0,1",
+            "--beta",
+            "1",
+            "--loss_positions",
+            "words",
+            "--max_num_batches",
+            "0",
+            "--output_dir",
+            str(tmp_path),
+        ]
+    )
+    rows = unlearn.run_rmu(updated, frozen, tokenizer, batches, batches, run_args, save_model=False)
+
+    assert len(rows) == 2  # --max_num_batches 0: all batches
+    for row in rows:
+        assert row["frozen_word_norm"] > 0
+        assert row["frozen_special_norm"] > 0  # the Llama tokenizer adds BOS
+    # Step 0 runs before any update, so the frozen and updated word norms agree.
+    assert rows[0]["frozen_word_norm"] == pytest.approx(rows[0]["forget_word_norm"])
+    header = (tmp_path / "losses.csv").read_text().splitlines()[0].split(",")
+    assert {"frozen_word_norm", "frozen_special_norm"} <= set(header)
+    assert not (tmp_path / "model.safetensors").exists()
+    config = json.loads((tmp_path / "rmu_config.json").read_text())
+    assert config["layer_id"] == 1 and config["beta"] == 1.0
