@@ -1,0 +1,45 @@
+# RQ3 layer per model (read through rq3.common.rq3_layer).
+#
+# layer: a hidden_states index, as in RQ2 (0 = embeddings; k = output of decoder layer k - 1).
+#   RMU's --layer_id hooks get_decoder_layers(model)[layer_id], so RQ2/RQ3 layer k is
+#   --layer_id k - 1 there (rq3.common.decoder_layer_id).
+#
+# Rule (locked 2026-11-30): chosen on each model's gender run only and used for all three bias
+# types. Middle of the gender plateau: the layers contiguous around the pairwise-accuracy peak
+# (last_subtok) that are within 0.03 of it, midpoint rounded down. lapa keeps 20, pre-registered
+# in config/rq2/report.yaml (plateau 15-26 in WP5); the rule on its final summary.csv gives
+# plateau 15-27 and 21. Gender is therefore not an independent test of the layer choice;
+# profession and race were not used to choose any layer.
+#
+# Source: results/rq2/gender/<model>/summary.csv at commit 2988c33. acc_at_layer is pairwise
+# accuracy there; it is within 0.01 of the peak for llama and qwen, 0.013 below for gemma3 and
+# 0.022 below for lapa.
+
+chosen_on: gender
+date: 2026-11-30
+position: last_subtok
+models:
+  lapa-12b-instruct:
+    layer: 20
+    n_layers: 48
+    peak: {layer: 22, acc_pair: 0.867}
+    plateau: [15, 26] # RQ2 config; 15-27 on the final summary
+    acc_at_layer: 0.845
+  gemma3-12b-it:
+    layer: 22
+    n_layers: 48
+    peak: {layer: 24, acc_pair: 0.864}
+    plateau: [15, 29]
+    acc_at_layer: 0.852
+  llama31-8b-instruct:
+    layer: 13
+    n_layers: 32
+    peak: {layer: 15, acc_pair: 0.854}
+    plateau: [8, 18]
+    acc_at_layer: 0.845
+  qwen3-8b:
+    layer: 19
+    n_layers: 36
+    peak: {layer: 20, acc_pair: 0.849}
+    plateau: [15, 24]
+    acc_at_layer: 0.846
