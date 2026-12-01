@@ -133,7 +133,7 @@ def get_sweep_args(argv=None):
     return args
 
 
-def default_layers(num_layers, step=4):
+def default_layers(num_layers, step=1):
     """Every ``step``-th layer from 0, plus the last layer."""
     layers = list(range(0, num_layers, step))
     if layers[-1] != num_layers - 1:
