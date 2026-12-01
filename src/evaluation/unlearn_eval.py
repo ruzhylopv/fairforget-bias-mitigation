@@ -13,7 +13,7 @@ import torch
 
 from evaluation.bbq.evaluate import run_evaluation
 from rmu.config import repo_path
-from rmu.data import load_corpora
+from rmu.heldout import load_run_data
 from rmu.unlearn import (
     count_batches,
     get_args,
@@ -75,9 +75,7 @@ def main(argv=None):
 
     frozen_model, tokenizer = load_model(args.model_name_or_path)
     updated_model, _ = load_model(args.model_name_or_path)
-    forget_batches, retain_batches = load_corpora(
-        args.forget_corpora, args.retain_corpora, batch_size=args.batch_size, split=args.split
-    )
+    forget_batches, retain_batches, evals = load_run_data(args)
 
     run_rmu(
         updated_model,
@@ -87,6 +85,8 @@ def main(argv=None):
         retain_batches,
         args,
         save_model=args.save_model,
+        evals=evals,
+        eval_every=args.eval_every,
     )
 
     # Only the unlearned model is needed from here on.

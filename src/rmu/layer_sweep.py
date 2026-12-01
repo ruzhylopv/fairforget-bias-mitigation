@@ -20,7 +20,7 @@ import numpy as np
 import torch
 
 from rmu.config import run_dir
-from rmu.data import load_corpora
+from rmu.heldout import final_drift, load_run_data
 from rmu.unlearn import corpus_tag, get_args, get_parser, run_rmu, seed_everything
 from rmu.utils import get_decoder_layers, get_params, load_model
 
@@ -112,8 +112,8 @@ def get_sweep_args(argv=None):
         "--layers",
         type=str,
         default=None,
-        help="Comma-separated hooked layers (default: every 4th layer of the model plus the "
-        "last, e.g. 0,4,...,44,47 for 48 layers). --layer_id/--layer_ids are ignored: each "
+        help="Comma-separated hooked layers (default: every layer of the model, 0..n-1). "
+        "--layer_id/--layer_ids are ignored: each "
         "layer L trains L-2..L. --output_dir is the sweep folder (layer-XX/ subfolders inside); "
         "jobs with different --layers can share it, rows are appended to sweep.csv.",
     )
@@ -151,9 +151,8 @@ def main(argv=None):
     if args.layers is None:
         args.layers = default_layers(len(get_decoder_layers(frozen_model)))
     print(f"Layer sweep {args.layers} -> {out / 'sweep.csv'}")
-    forget_batches, retain_batches = load_corpora(
-        args.forget_corpora, args.retain_corpora, batch_size=args.batch_size, split=args.split
-    )
+    # With --rq2_rotation: the rotation's training pairs, and held-out sets + Wikitext as evals.
+    forget_batches, retain_batches, evals = load_run_data(args)
 
     done = done_layers(out / "sweep.csv")
     if done:
@@ -182,10 +181,16 @@ def main(argv=None):
             retain_batches,
             layer_args,
             save_model=False,
+            evals=evals,
+            eval_every=args.eval_every,
         )
         previous = layer_args.layer_ids
         # Written right away: a job killed at the time limit keeps the finished layers.
         summary = summarize_layer(layer, rows)
+        if evals:
+            # Held-out and Wikitext drift after the last step (val/test x forget/retain x
+            # words/last_subtok, wikitext_words).
+            summary.update(final_drift(Path(layer_args.output_dir) / "drift.csv"))
         append_row(out / "sweep.csv", summary)
         print(f"==== layer {layer}: " + ", ".join(f"{k}={v:.4g}" for k, v in summary.items()))
 

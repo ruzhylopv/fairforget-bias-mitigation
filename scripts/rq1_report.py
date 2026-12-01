@@ -38,6 +38,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from rmu.config import repo_path  # noqa: E402
+from rmu.heldout import final_drift  # noqa: E402
 from rmu.layer_sweep import LAST_STEPS, decompose  # noqa: E402
 from rmu.plots import FORGET, GRID, INK, MUTED, RETAIN, SURFACE, plot_layer_sweep  # noqa: E402
 
@@ -144,22 +145,44 @@ def best_layers(sweep):
 # --------------------------------------------------------------------------- collecting
 
 
+ROTATION_DIR = re.compile(r"^rotation_(?P<r>\d+)$")
+NO_ROTATION = "-"  # --data stereoset: the oct18 item halves, no RQ2 rotation
+
+
 def bias_folders(root):
+    """``(model, bias, rotation, folder)`` of every folder that holds runs: the bias folder
+    itself (``--data stereoset``, rotation "-") and each of its ``rotation_<r>/`` folders."""
     for model_dir in sorted(p for p in Path(root).iterdir() if p.is_dir()):
         for bias_dir in sorted(p for p in model_dir.iterdir() if p.is_dir()):
-            yield model_dir.name, bias_dir.name, bias_dir
+            children = [p for p in bias_dir.iterdir() if p.is_dir()]
+            rotations = sorted(
+                (int(ROTATION_DIR.match(p.name)["r"]), p)
+                for p in children
+                if ROTATION_DIR.match(p.name)
+            )
+            if (
+                any(not ROTATION_DIR.match(p.name) for p in children)
+                or (bias_dir / "activation_norms.csv").exists()
+            ):
+                yield model_dir.name, bias_dir.name, NO_ROTATION, bias_dir
+            for r, folder in rotations:
+                yield model_dir.name, bias_dir.name, str(r), folder
 
 
 def collect(root, last=LAST_STEPS, default_alpha=DEFAULT_ALPHA):
     """``(runs, sweeps, best, activation)`` data frames over every model and bias type."""
     runs, sweeps, best, activation = [], [], [], []
-    for model, bias, folder in bias_folders(root):
-        key = {"model": model, "bias": bias}
+    for model, bias, rotation, folder in bias_folders(root):
+        key = {"model": model, "bias": bias, "rotation": rotation}
         for run_dir in sorted(folder.iterdir()):
             if (run_dir / "losses.csv").exists() and RUN_NAME.match(run_dir.name):
                 info = run_info(run_dir, default_alpha)
                 losses = pd.read_csv(run_dir / "losses.csv")
                 summary = summarize_run(losses, info["alpha"], last)
+                if (run_dir / "drift.csv").exists():
+                    # Held-out (val/test x forget/retain x words/last_subtok) and Wikitext drift
+                    # after the last step.
+                    summary.update(final_drift(run_dir / "drift.csv"))
                 runs.append({**key, "run": run_dir.name, **info, **summary})
         sweep_csv = folder / "sweep" / "sweep.csv"
         if sweep_csv.exists():
@@ -183,8 +206,8 @@ def collect(root, last=LAST_STEPS, default_alpha=DEFAULT_ALPHA):
             else (pd.DataFrame(parts))
         )
         df["bias_rank"] = df["bias"].map({b: i for i, b in enumerate(BIAS_ORDER)}).fillna(99)
-        df = df.sort_values(["model", "bias_rank", *first]).drop(columns="bias_rank")
-        lead = ["model", "bias"]
+        df = df.sort_values(["model", "bias_rank", "rotation", *first]).drop(columns="bias_rank")
+        lead = ["model", "bias", "rotation"]
         return df[lead + [c for c in df.columns if c not in lead]].reset_index(drop=True)
 
     return (
@@ -218,6 +241,7 @@ def markdown_table(df, digits=3):
 RUN_COLUMNS = [
     "model",
     "bias",
+    "rotation",
     "run",
     "steps",
     "forget_k",
@@ -234,6 +258,25 @@ RUN_COLUMNS = [
     "rotation_share",
 ]
 
+# Held-out drift table: 1 - cos(a, a0) and |a| / |a0| after training (rmu.heldout).
+DRIFT_SETS = [
+    "val_forget",
+    "val_retain",
+    "test_forget",
+    "test_retain",
+]
+
+
+def drift_columns(runs):
+    """The drift.csv columns present, in a fixed order: per position, every held-out set's drift
+    and norm ratio, then Wikitext."""
+    cols = []
+    for position in ("last_subtok", "words"):
+        for stat in ("drift", "norm_ratio"):
+            cols += [f"{name}_{position}_{stat}" for name in DRIFT_SETS]
+    cols += ["wikitext_words_drift", "wikitext_words_norm_ratio"]
+    return [c for c in cols if c in runs.columns]
+
 
 def write_summary(path, runs, sweeps, best, activation, last):
     parts = ["# RQ1: selectivity of RMU per StereoSet category\n"]
@@ -244,15 +287,39 @@ def write_summary(path, runs, sweeps, best, activation, last):
         "and a gap near 0 mean it doesn't.\n"
     )
     parts.append("## Activation check (frozen model)\n")
-    act_cols = ["model", "bias", "layer", "word_norm_mean", "special_norm_mean", "special_to_word"]
+    act_cols = [
+        "model",
+        "bias",
+        "rotation",
+        "layer",
+        "word_norm_mean",
+        "special_norm_mean",
+        "special_to_word",
+    ]
     parts.append(markdown_table(activation[act_cols] if not activation.empty else activation, 1))
     parts.append("\n## Single-layer runs\n")
     cols = [c for c in RUN_COLUMNS if c in runs.columns]
     parts.append(markdown_table(runs[cols] if not runs.empty else runs))
+    drift = drift_columns(runs) if not runs.empty else []
+    if drift:
+        parts.append("\n## Held-out and Wikitext drift after training\n")
+        parts.append(
+            "drift = 1 - cos(a, a0), norm_ratio = |a| / |a0| at the hooked layer, on targets "
+            "never trained on (RQ2 rotation: val = fold r+1, test = fold r) and on Wikitext. "
+            "last_subtok = the attribute word's last subtoken; words = every word token.\n"
+        )
+        lead = ["model", "bias", "rotation", "run"]
+        with_drift = runs[runs[drift].notna().any(axis=1)]
+        for position in ("last_subtok", "words"):
+            cols = [c for c in drift if f"_{position}_" in c]
+            if cols:
+                parts.append(f"\n### {position}\n")
+                parts.append(markdown_table(with_drift[lead + cols], 4))
     parts.append("\n## Layer sweep: shrinkage vs rotation\n")
     sweep_cols = [
         "model",
         "bias",
+        "rotation",
         "layer",
         "forget_drop",
         "forget_shrinkage",
@@ -270,6 +337,8 @@ def write_summary(path, runs, sweeps, best, activation, last):
 def plot_selectivity(runs, save_to):
     """Two panels (k, cos(a, u)), one group of forget/retain bars per (model, bias, run)."""
     labels = [f"{r.bias}\n{r.run}" for r in runs.itertuples()]
+    if runs["rotation"].nunique() > 1:
+        labels = [f"{lab}\nrotation {r.rotation}" for r, lab in zip(runs.itertuples(), labels)]
     if runs["model"].nunique() > 1:
         labels = [f"{r.model}\n{lab}" for r, lab in zip(runs.itertuples(), labels)]
     x = np.arange(len(runs))
@@ -331,12 +400,15 @@ def main(argv=None):
     write_summary(root / "rq1_summary.md", runs, sweeps, best, activation, args.last)
     if not runs.empty:
         plot_selectivity(runs, root / "fig_selectivity.png")
-    for model, bias, folder in bias_folders(root):
+    for model, bias, rotation, folder in bias_folders(root):
         sweep_csv = folder / "sweep" / "sweep.csv"
         if sweep_csv.exists():
+            where = f"{model}, {bias}" + (
+                f", rotation {rotation}" if rotation != NO_ROTATION else ""
+            )
             fig = plot_layer_sweep(
                 pd.read_csv(sweep_csv),
-                title=f"Adaptive RMU on {model}, {bias}: shrinkage vs rotation per layer",
+                title=f"Adaptive RMU on {where}: shrinkage vs rotation per layer",
                 save_to=folder / "sweep" / "sweep.png",
             )
             plt.close(fig)

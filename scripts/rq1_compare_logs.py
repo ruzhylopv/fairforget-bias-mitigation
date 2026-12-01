@@ -39,6 +39,17 @@ def compare(old, new, rtol=DEFAULT_RTOL):
     key = key_column(old)
     if key not in new.columns:
         return False, [], [f"NEW has no {key!r} column"]
+    if key == "layer":
+        # A sweep may cover more layers than the old one (every layer vs every 4th): compare the
+        # layers OLD has, which NEW must all have.
+        extra = sorted(set(new["layer"]) - set(old["layer"]))
+        missing = sorted(set(old["layer"]) - set(new["layer"]))
+        if extra:
+            notes.append(f"layers only in NEW (not compared): {len(extra)}")
+        if missing:
+            ok = False
+            notes.append(f"layers missing in NEW: {missing}")
+        new = new[new["layer"].isin(old["layer"])]
     if len(old) != len(new):
         ok = False
         notes.append(f"row count differs: OLD {len(old)}, NEW {len(new)}")

@@ -3,14 +3,21 @@
 The short paper showed on Lapa / gender that the adaptive RMU edit is not selective. This
 runs the same experiments for gender, profession or race (religion is not part of RQ1), with
 the oct18 settings (``--loss_positions words --beta 1 --lr 5e-4 --alpha 5``, all batches, no
-saved model), into ``<out_root>/<model>/<bias>/``:
+saved model), into ``<out_root>/<model>/<bias>/rotation_<r>/``:
 
     --stage single   one process, models loaded once, weights restored between runs:
         activation/activation_norms.csv   BOS vs word norm at every layer (rmu.activation_check)
         l<LOW>-paired/                    --no-split, hooked layer LOW, trained LOW-2..LOW
         l<LOW>-split/                     --split, layer LOW
         l<HIGH>-split/                    --split, layer HIGH
-    --stage sweep    sweep/: python -m rmu.layer_sweep (split), every 4th layer plus the last
+    --stage sweep    sweep/: python -m rmu.layer_sweep (split), every layer of the model
+
+Data (``--data rq2``, the default; ``rmu.heldout``): RMU trains on the training targets of
+RQ2's rotation r (``--rotations``, default 0) and every run measures drift after training on the
+held-out validation and test folds (at the word tokens and at the attribute word's last
+subtoken) and on Wikitext, into ``drift.csv``. ``--data stereoset`` is the old item-halves
+setup (``<out_root>/<model>/<bias>/``, no rotations, no drift), kept to reproduce the oct18
+gender runs.
 
 LOW / HIGH default to the short paper's depths: layers 7 and 32 of Lapa's 48 (relative
 depth 7/48 and 32/48, rounded), so other models get the same relative depth.
@@ -27,7 +34,7 @@ from pathlib import Path
 
 from rmu import activation_check, layer_sweep
 from rmu.config import get, resolve_model
-from rmu.data import load_corpora
+from rmu.heldout import drift_finished, load_run_data
 from rmu.unlearn import count_batches, get_args, run_rmu, seed_everything
 from rmu.utils import get_decoder_layers
 
@@ -64,8 +71,18 @@ def single_runs(low, high):
     ]
 
 
-def run_argv(model, bias, split, layer, output_dir, max_num_batches=0):
-    """rmu.unlearn arguments of one single-layer run."""
+def rq2_argv(rotation, rq2_root=None, rebuild=False, eval_every=0):
+    """The rmu.unlearn options that switch a run to RQ2's data (none for --data stereoset)."""
+    if rotation is None:
+        return []
+    argv = ["--rq2_rotation", str(rotation), "--eval_every", str(eval_every)]
+    if rq2_root:
+        argv += ["--rq2_root", str(rq2_root)]
+    return argv + (["--rq2_rebuild"] if rebuild else [])
+
+
+def run_argv(model, bias, split, layer, output_dir, max_num_batches=0, rq2=()):
+    """rmu.unlearn arguments of one single-layer run (``rq2``: ``rq2_argv(...)``)."""
     forget, retain = corpora(bias)
     return [
         "--model_name_or_path", model,
@@ -79,10 +96,11 @@ def run_argv(model, bias, split, layer, output_dir, max_num_batches=0):
         "--no-save-model",
         "--verbose",
         "--output_dir", str(output_dir),
+        *rq2,
     ]  # fmt: skip
 
 
-def sweep_argv(model, bias, output_dir, layers=None, max_num_batches=0):
+def sweep_argv(model, bias, output_dir, layers=None, max_num_batches=0, rq2=()):
     forget, retain = corpora(bias)
     argv = [
         "--model_name_or_path", model,
@@ -92,6 +110,7 @@ def sweep_argv(model, bias, output_dir, layers=None, max_num_batches=0):
         *SETTINGS,
         "--max_num_batches", str(max_num_batches),
         "--output_dir", str(output_dir),
+        *rq2,
     ]  # fmt: skip
     return argv + (["--layers", layers] if layers else [])
 
@@ -110,10 +129,33 @@ def get_rq1_args(argv=None):
     parser.add_argument("--bias", required=True, choices=BIASES)
     parser.add_argument("--stage", required=True, choices=["single", "sweep"])
     parser.add_argument(
+        "--data",
+        choices=["rq2", "stereoset"],
+        default="rq2",
+        help="rq2: RQ2's rotations, held-out drift (default); stereoset: the oct18 item halves.",
+    )
+    parser.add_argument(
+        "--rotations",
+        default="0",
+        help="RQ2 rotations, comma-separated or a range (0-4); each gets rotation_<r>/.",
+    )
+    parser.add_argument("--rq2_root", default=None, help="RQ2's data (default: paths.rq2_root).")
+    parser.add_argument(
+        "--rq2_rebuild",
+        action="store_true",
+        help="Build RQ2's meta and folds from the committed tokenization check (laptops).",
+    )
+    parser.add_argument(
+        "--eval_every",
+        type=int,
+        default=0,
+        help="Also measure drift before training and every N steps (0 = after training only).",
+    )
+    parser.add_argument(
         "--low", type=int, default=None, help="Shallow layer (default: 7/48 depth)."
     )
     parser.add_argument("--high", type=int, default=None, help="Deep layer (default: 32/48 depth).")
-    parser.add_argument("--layers", default=None, help="Sweep layers (default: every 4th + last).")
+    parser.add_argument("--layers", default=None, help="Sweep layers (default: every layer).")
     parser.add_argument(
         "--max_num_batches",
         type=int,
@@ -130,39 +172,83 @@ def get_rq1_args(argv=None):
         action="store_true",
         help="Print what would run (needs only the model config, no GPU).",
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    args.rotations = parse_rotations(args.rotations) if args.data == "rq2" else [None]
+    return args
 
 
-def out_dir(args):
+def parse_rotations(spec):
+    """``"0"``, ``"0,2"`` or ``"0-4"`` -> sorted list of rotations in 0..4."""
+    rotations = set()
+    for part in spec.split(","):
+        lo, _, hi = part.partition("-")
+        rotations.update(range(int(lo), int(hi or lo) + 1))
+    if not rotations or not rotations <= set(range(5)):
+        raise ValueError(f"rotations must be in 0..4, got {spec!r}")
+    return sorted(rotations)
+
+
+def out_dir(args, rotation=None):
     root = Path(args.out_root) if args.out_root else Path(get("paths.runs_root")) / "rq1"
     # A quick test (--max_num_batches N) gets its own folder: the full run must not skip its
     # short losses.csv files or its sweep rows.
     test = f"_test-batches-{args.max_num_batches}" if args.max_num_batches else ""
-    return root / Path(args.model_name_or_path).name / f"{args.bias}{test}"
+    folder = root / Path(args.model_name_or_path).name / f"{args.bias}{test}"
+    return folder if rotation is None else folder / f"rotation_{rotation}"
 
 
 def plan(args):
-    """Fill in --low / --high and return the output folder."""
+    """Fill in --low / --high and return ``{rotation: output folder}``."""
     if args.low is None or args.high is None:
         low, high = default_layers(num_layers(args.model_name_or_path))
         args.low = low if args.low is None else args.low
         args.high = high if args.high is None else args.high
-    return out_dir(args)
+    return {r: out_dir(args, r) for r in args.rotations}
 
 
-def run_single(args, out):
+def rotation_argv(args, rotation):
+    return rq2_argv(rotation, args.rq2_root, args.rq2_rebuild, args.eval_every)
+
+
+def finished(run_dir, steps, rq2):
+    """A run is done when losses.csv has every step and, on RQ2 data, drift.csv the final one."""
+    if finished_steps(run_dir / "losses.csv") != steps:
+        return False
+    return not rq2 or drift_finished(run_dir / "drift.csv", steps)
+
+
+def run_single(args, outs):
     from rmu.utils import load_model
 
     frozen_model, tokenizer = load_model(args.model_name_or_path)
     updated_model, _ = load_model(args.model_name_or_path)
+    previous = []
+    for rotation, out in outs.items():
+        previous = run_rotation(
+            args, rotation, out, frozen_model, updated_model, tokenizer, previous
+        )
+
+
+def run_rotation(args, rotation, out, frozen_model, updated_model, tokenizer, previous):
+    """Activation check and the three single-layer runs of one rotation (or of --data
+    stereoset). Returns the layers trained last, for the next weight restore."""
+    rq2 = rotation_argv(args, rotation)
+    runs = []
+    for name, split, layer in single_runs(args.low, args.high):
+        argv = run_argv(
+            args.model_name_or_path, args.bias, split, layer, out / name, args.max_num_batches, rq2
+        )
+        run_args = get_args(argv=argv)
+        runs.append((name, run_args, *load_run_data(run_args)))
 
     act_csv = out / "activation" / "activation_norms.csv"
     if act_csv.exists():
         print(f"skip activation check: {act_csv} exists")
     else:
         act_csv.parent.mkdir(parents=True, exist_ok=True)
-        forget, _ = corpora(args.bias)
-        batches, _ = load_corpora(forget, forget, batch_size=16, split=False)
+        # Training stereotypes of the paired run: on RQ2 data the rotation's training targets.
+        sentences = [rec for batch in runs[0][2] for rec in batch]
+        batches = [sentences[i : i + 16] for i in range(0, len(sentences), 16)]
         n = len(get_decoder_layers(frozen_model))
         rows = activation_check.measure(frozen_model, tokenizer, batches, list(range(n)))
         activation_check.write_rows(act_csv, rows)
@@ -170,21 +256,9 @@ def run_single(args, out):
             if row["layer"] in (args.low, args.high):
                 print(f"layer {row['layer']}: BOS / word norm = {row['special_to_word']:.1f}x")
 
-    previous = []
-    for name, split, layer in single_runs(args.low, args.high):
-        run_args = get_args(
-            argv=run_argv(
-                args.model_name_or_path, args.bias, split, layer, out / name, args.max_num_batches
-            )
-        )
-        forget_batches, retain_batches = load_corpora(
-            run_args.forget_corpora,
-            run_args.retain_corpora,
-            batch_size=run_args.batch_size,
-            split=run_args.split,
-        )
+    for name, run_args, forget_batches, retain_batches, evals in runs:
         steps = count_batches(run_args, forget_batches, retain_batches)
-        if finished_steps(out / name / "losses.csv") == steps:
+        if finished(out / name, steps, evals is not None):
             print(f"skip {name}: losses.csv has all {steps} steps")
             continue
         print(f"==== {name}: {steps} steps -> {out / name}")
@@ -199,21 +273,31 @@ def run_single(args, out):
             retain_batches,
             run_args,
             save_model=False,
+            evals=evals,
+            eval_every=run_args.eval_every,
         )
         previous = run_args.layer_ids
+    return previous
 
 
 def main(argv=None):
     args = get_rq1_args(argv)
-    out = plan(args)
+    outs = plan(args)
     if args.stage == "single":
         runs = ", ".join(name for name, _, _ in single_runs(args.low, args.high))
-        print(f"RQ1 {args.model_name_or_path} / {args.bias}: activation check, {runs} -> {out}")
+        for out in outs.values():
+            print(f"RQ1 {args.model_name_or_path} / {args.bias}: activation check, {runs} -> {out}")
         if not args.dry_run:
-            run_single(args, out)
-    else:
+            run_single(args, outs)
+        return
+    for rotation, out in outs.items():
         argv = sweep_argv(
-            args.model_name_or_path, args.bias, out / "sweep", args.layers, args.max_num_batches
+            args.model_name_or_path,
+            args.bias,
+            out / "sweep",
+            args.layers,
+            args.max_num_batches,
+            rotation_argv(args, rotation),
         )
         command = "python -m rmu.layer_sweep " + " ".join(argv)
         print(f"RQ1 {args.model_name_or_path} / {args.bias}: {command}")

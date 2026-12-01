@@ -58,12 +58,14 @@ submit:
 #   make rq1 MODEL=lapa-12b-instruct BIAS=race                # both jobs
 #   make rq1 MODEL=lapa-12b-instruct BIAS=race STAGE=single   # or STAGE=sweep
 #   make rq1 MODEL=lapa-12b-instruct BIAS=race DRY_RUN=1      # only print the plan
-# Optional: SINGLE_TIME, SWEEP_TIME, SWEEP_PIECES=n, EXTRA_ARGS="--low 5 --high 24"
+#   make rq1 MODEL=lapa-12b-instruct BIAS=gender DATA=stereoset  # oct18 reproduction check
+# Optional: ROTATIONS=0-4 (default 0), SINGLE_TIME, SWEEP_TIME, SWEEP_PIECES=n,
+# EXTRA_ARGS="--low 5 --high 24"
 rq1:
 	@test -n "$(BIAS)" || \
 		{ echo 'usage: make rq1 MODEL=<model> BIAS=gender|profession|race [STAGE=all|single|sweep] [DRY_RUN=1]'; exit 1; }
 	DRY_RUN=$(DRY_RUN) SINGLE_TIME=$(SINGLE_TIME) SWEEP_TIME=$(SWEEP_TIME) \
-		SWEEP_PIECES=$(SWEEP_PIECES) EXTRA_ARGS="$(EXTRA_ARGS)" \
+		SWEEP_PIECES=$(SWEEP_PIECES) ROTATIONS=$(ROTATIONS) DATA=$(DATA) EXTRA_ARGS="$(EXTRA_ARGS)" \
 		slurm/rq1.sh $(MODEL) $(BIAS) $(if $(filter command line,$(origin STAGE)),$(STAGE),all)
 
 # RQ2 probing pipeline for one model and bias type (docs/rq2_probing.md): a GPU job for

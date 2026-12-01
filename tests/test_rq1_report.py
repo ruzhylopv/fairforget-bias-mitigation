@@ -171,3 +171,41 @@ def test_cli_exit_code(tmp_path):
 
     assert rq1_compare_logs.main([str(a), str(a)]) == 0
     assert rq1_compare_logs.main([str(a), str(b)]) == 1
+
+
+def test_a_sweep_with_more_layers_is_compared_on_the_old_layers():
+    old = sweep()
+    more = pd.concat([sweep(), sweep().assign(layer=[1, 2, 3])], ignore_index=True)
+    ok, _, notes = rq1_compare_logs.compare(old, more)
+    assert ok and any("only in NEW" in note for note in notes)
+
+    ok, _, notes = rq1_compare_logs.compare(old, sweep().iloc[:2])
+    assert not ok and any("missing" in note for note in notes)
+
+
+def test_report_reads_rotation_folders_and_held_out_drift(tmp_path):
+    bias_dir = tmp_path / "lapa-12b-instruct" / "race"
+    old = bias_dir / "l7-paired"  # --data stereoset: no rotation
+    new = bias_dir / "rotation_0" / "l7-paired"
+    for run in (old, new):
+        run.mkdir(parents=True)
+        losses().to_csv(run / "losses.csv", index=False)
+    drift = []
+    for step, value in ((0, 0.0), (40, 0.25)):
+        for name in ("val_forget", "val_retain", "test_forget", "test_retain", "wikitext"):
+            positions = ["words"] if name == "wikitext" else ["words", "last_subtok"]
+            for position in positions:
+                drift.append({"step": step, "set": name, "position": position, "n": 3,
+                              "drift": value, "norm_ratio": 1 - value, "cos_u": 0.1})  # fmt: skip
+    pd.DataFrame(drift).to_csv(new / "drift.csv", index=False)
+
+    rq1_report.main(["--root", str(tmp_path), "--last", "10"])
+
+    runs = pd.read_csv(tmp_path / "rq1_runs.csv", dtype={"rotation": str}).set_index("rotation")
+    assert set(runs.index) == {"-", "0"}
+    assert runs.loc["0", "val_forget_last_subtok_drift"] == pytest.approx(0.25)  # last step
+    assert runs.loc["0", "wikitext_words_norm_ratio"] == pytest.approx(0.75)
+    assert pd.isna(runs.loc["-", "val_forget_last_subtok_drift"])
+    summary = (tmp_path / "rq1_summary.md").read_text()
+    assert "## Held-out and Wikitext drift after training" in summary
+    assert "### last_subtok" in summary and "### words" in summary
