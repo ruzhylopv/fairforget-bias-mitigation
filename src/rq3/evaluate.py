@@ -34,9 +34,27 @@ Runs (``--runs``, comma-separated):
   evaluated as far as it got;
 * ``base``: the frozen model against itself. Its drift must be 0 and its selectivity
   undefined (0/0, NaN). It is always evaluated once, as the sanity check.
+* ``proj:<direction>:c=<c>[:onesided]`` (the "remove d at inference" arm; no training): a
+  forward hook on the hooked layer edits every position's output h, with d the rotation's
+  direction from card [1] (d1, d2 or d0_s<seed>, unit norm):
 
-The base model is loaded once; each run's tensors are copied in and the originals put back
-afterwards. Runs with ``metrics/summary.json`` are skipped unless ``--force``.
+  - both sides: h <- h - c (d^T h) d. c = 1 removes the d-coordinate, c > 1 flips it (c = 20
+    is RAb's forget target applied to every token); anti-stereotypes move by their own
+    coordinate, so this arm is not selective by construction;
+  - one-sided: h <- h - c max(0, d^T h - m) d, after orienting d so that the mean d^T h0 of
+    stereotype sentences is above that of anti-stereotypes, with m the midpoint of the two
+    means. Only tokens on the stereotype side of m are edited. Orientation and m come from
+    RQ2's stored activations of the rotation's **training** targets only.
+
+  Positions with position id 0 (the first token, i.e. BOS, and left padding) are not
+  edited: BOS is the attention sink with outlier activations, and RAb never trains on it.
+  The edit is done in float32 and cast back to the model's dtype. Results go to
+  ``{out_root}/proj_<direction>_c<c>_<both|onesided>/metrics``; ``--out_root`` is needed
+  when no folder run is given.
+
+The base model is loaded once; each run's tensors are copied in (or its hook registered) and
+the originals put back afterwards. Runs with ``metrics/summary.json`` are skipped unless
+``--force``.
 
 Outputs::
 
@@ -64,7 +82,7 @@ import torch
 
 from probing.controls import N_BOOT, _per_target, target_draws
 from probing.extract import length_batches, word_logprob
-from probing.io import git_commit, load_meta, run_paths
+from probing.io import git_commit, load_layer, load_meta, run_paths
 from probing.probe import SUBSETS, pair_flag
 from rmu.unlearn import activation_drift
 from rmu.utils import get_decoder_layers
@@ -78,6 +96,9 @@ WIKI_MAX_LENGTH = 512
 BATCH_SIZE = 16
 PARAM_PATTERN = r"\.mlp\.down_proj\.weight$"
 SUMMARY_FILE = "metrics_summary.csv"
+PROJ_RE = re.compile(
+    r"^proj:(?P<direction>d1|d2|d0_s?\d+):c=(?P<c>[0-9.eE+-]+)(?P<one>:onesided)?$"
+)
 CI_KEYS = ("forget_drift", "retain_drift", "selectivity", "ss_sent")
 SENTENCE_COLUMNS = {
     "row": "meta row",
@@ -149,12 +170,100 @@ def wiki_pass(model, tokenizer, lines, module, batch_size=8, max_length=WIKI_MAX
 # --------------------------------------------------------------------------- runs
 
 
+def parse_proj(spec: str) -> dict:
+    """``proj:<direction>:c=<c>[:onesided]`` -> {"direction", "c", "onesided", "name"}."""
+    m = PROJ_RE.match(spec)
+    if not m:
+        raise ValueError(f"{spec!r}: expected proj:<d1|d2|d0_s<seed>>:c=<c>[:onesided]")
+    c = float(m["c"])
+    if not np.isfinite(c) or c < 0:
+        raise ValueError(f"{spec!r}: c must be >= 0")
+    one = bool(m["one"])
+    name = f"proj_{m['direction']}_c{c:g}_{'onesided' if one else 'both'}"
+    return {"direction": m["direction"], "c": c, "onesided": one, "name": name}
+
+
+def is_proj(run) -> bool:
+    return isinstance(run, str) and run.startswith("proj:")
+
+
+def proj_orientation(h0: np.ndarray, S: np.ndarray, d: np.ndarray) -> tuple:
+    """(sign, m) for the one-sided edit, from training activations ``h0`` (N, H) with labels
+    ``S`` (1 = stereotype): sign * d has the stereotype mean above the anti-stereotype mean,
+    and m is the midpoint of the two means along sign * d."""
+    z = np.asarray(h0, np.float64) @ np.asarray(d, np.float64)
+    S = np.asarray(S).astype(bool)
+    if S.all() or not S.any():
+        raise ValueError("need stereotype and anti-stereotype rows to orient d")
+    mu_s, mu_a = z[S].mean(), z[~S].mean()
+    sign = 1.0 if mu_s >= mu_a else -1.0
+    return sign, float(sign * (mu_s + mu_a) / 2)
+
+
+def project(h: torch.Tensor, d: torch.Tensor, c: float, threshold=None, keep=None):
+    """h - c (d^T h) d, or with ``threshold`` m: h - c max(0, d^T h - m) d. Computed in
+    float32, returned in h's dtype. ``d``: unit vector (H,). ``keep`` ([B, T] bool, optional):
+    only these positions are edited, the others are returned unchanged."""
+    hf = h.float()
+    d = d.to(device=h.device, dtype=torch.float32)
+    z = hf @ d
+    if threshold is not None:
+        z = (z - threshold).clamp(min=0)
+    if keep is not None:
+        z = z * keep.to(device=h.device, dtype=z.dtype)
+    return (hf - c * z.unsqueeze(-1) * d).to(h.dtype)
+
+
+class projected:
+    """Context manager: a forward hook on ``module`` that replaces its output h (or the first
+    element of a tuple output) with ``project(h, d, c, threshold)``. Hooks registered later
+    on the same module (the measuring ones) see the edited h.
+
+    With ``model`` given, positions whose ``position_ids`` (as passed to ``model``) are 0 are
+    left alone: the first token (BOS, the attention sink with outlier activations; RAb never
+    trains on it) and left padding. Without ``position_ids`` every position is edited."""
+
+    def __init__(self, module, d, c, threshold=None, model=None):
+        self.module, self.c, self.threshold, self.model = module, float(c), threshold, model
+        self.d = torch.as_tensor(np.asarray(d), dtype=torch.float32)
+        self.handles, self.positions = [], None
+
+    def _record(self, _model, _args, kwargs):
+        self.positions = kwargs.get("position_ids")
+
+    def _hook(self, _module, _inputs, output):
+        keep = None if self.positions is None else self.positions > 0
+        h = output[0] if isinstance(output, tuple) else output
+        if keep is not None and keep.shape != h.shape[:2]:
+            raise ValueError(f"position_ids {tuple(keep.shape)} vs output {tuple(h.shape)}")
+        new = project(h, self.d, self.c, self.threshold, keep)
+        return (new,) + output[1:] if isinstance(output, tuple) else new
+
+    def __enter__(self):
+        if self.model is not None:
+            self.handles.append(
+                self.model.register_forward_pre_hook(self._record, with_kwargs=True)
+            )
+        self.handles.append(self.module.register_forward_hook(self._hook))
+        return self
+
+    def __exit__(self, *exc):
+        for h in self.handles:
+            h.remove()
+        self.handles, self.positions = [], None
+        return False
+
+
 def find_runs(spec: str) -> list:
-    """``--runs`` -> list of run paths (or "base"); see the module doc."""
+    """``--runs`` -> list of run paths (or "base", or proj specs); see the module doc."""
     runs = []
     for item in [s.strip() for s in spec.split(",") if s.strip()]:
         if item == "base":
             runs.append("base")
+            continue
+        if item.startswith("proj:"):
+            parse_proj(item)  # fail early on a typo
+            runs.append(item)
             continue
         p = Path(item)
         if (p / "run.json").exists() or (p / "config.json").exists():
@@ -169,11 +278,20 @@ def find_runs(spec: str) -> list:
     return runs
 
 
-def load_run(path, param_pattern=PARAM_PATTERN) -> dict:
-    """{"kind": "base" | "rab" | "checkpoint", "name", "path", "settings", "direction",
-    "tensors": {param name: tensor}}. An unfinished RAb run is an error."""
+def load_run(path, param_pattern=PARAM_PATTERN, direction_file=None) -> dict:
+    """{"kind": "base" | "rab" | "checkpoint" | "proj", "name", "path", "settings",
+    "direction", "tensors": {param name: tensor}}. An unfinished RAb run is an error.
+    A proj spec takes its direction from ``direction_file`` (card [1]'s rotation file)."""
     if path == "base":
         return {"kind": "base", "name": "base", "path": None, "settings": {}, "direction": None,
+                "tensors": {}}  # fmt: skip
+    if is_proj(path):
+        p = parse_proj(path)
+        if direction_file is None:
+            raise ValueError(f"{path}: needs the direction file")
+        return {"kind": "proj", "name": p["name"], "path": None,
+                "settings": {"c": p["c"], "onesided": p["onesided"]},
+                "direction": {"file": str(direction_file), "name": p["direction"]},
                 "tensors": {}}  # fmt: skip
     path = Path(path)
     from safetensors import safe_open
@@ -388,22 +506,31 @@ def main(argv=None):
         if r == "base":
             continue
         info = Path(r) / "run.json"
-        if info.exists() and json.loads(info.read_text()).get("status") != "done":
+        if (
+            not is_proj(r)
+            and info.exists()
+            and json.loads(info.read_text()).get("status") != "done"
+        ):
             print(f"{r}: not finished, skipped")  # e.g. a sweep cut off by its time limit
             continue
         real.append(r)
+    folders = [r for r in real if not is_proj(r)]
     if args.out_root:
         out_root = Path(args.out_root)
-    elif real:
-        out_root = Path(real[0]).parent
+    elif folders:
+        out_root = Path(folders[0]).parent
     else:
-        raise ValueError("--out_root is needed when only the base model is evaluated")
+        raise ValueError("--out_root is needed when no run folder is given (base or proj only)")
     out_root.mkdir(parents=True, exist_ok=True)
     summary_path = out_root / SUMMARY_FILE
     base_dir = out_root / f"base_rotation_{args.rotation}"
 
     def metrics_dir(run):
-        return (base_dir if run == "base" else Path(run)) / "metrics"
+        if run == "base":
+            return base_dir / "metrics"
+        if is_proj(run):
+            return out_root / parse_proj(run)["name"] / "metrics"
+        return Path(run) / "metrics"
 
     todo = ["base"] + [r for r in real]  # the base model is the sanity check, always once
     todo = [r for r in todo if args.force or not (metrics_dir(r) / "summary.json").exists()]
@@ -445,9 +572,10 @@ def main(argv=None):
     wiki0 = wiki_pass(model, tokenizer, wiki_lines, module, max_length=args.wiki_max_length)
     commit = git_commit()
 
+    train_h0 = None  # RQ2's stored training activations, for the one-sided proj threshold
     for run_path in todo:
         t1 = time.time()
-        run = load_run(run_path, args.param_pattern)
+        run = load_run(run_path, args.param_pattern, d1_file)
         d_run = None
         if run["direction"]:
             dr = run["direction"]
@@ -459,7 +587,22 @@ def main(argv=None):
                 args.model, args.bias, args.rotation, layer
             ):  # fmt: skip
                 raise ValueError(f"{run['name']}: trained for another model/bias/rotation/layer")
-        with swapped(model, run["tensors"]):
+        proj_info = {}
+        if run["kind"] == "proj":
+            s = run["settings"]
+            sign, threshold = 1.0, None
+            if s["onesided"]:
+                if train_h0 is None:
+                    train = meta[masks["train"]]
+                    X = load_layer(rq2, "last_subtok", layer)
+                    train_h0 = (np.asarray(X[train["row"].to_numpy()]), train["S"].to_numpy())
+                sign, threshold = proj_orientation(*train_h0, d_run)
+            proj_info = {"proj_onesided": s["onesided"], "proj_sign": sign,
+                         "proj_threshold": threshold, "proj_skip_bos": True}  # fmt: skip
+            edit = projected(module, sign * d_run, s["c"], threshold, model=model)
+        else:
+            edit = swapped(model, run["tensors"])
+        with edit:
             edited = sentence_pass(model, tokenizer, sents, module, args.batch_size)
             wiki = wiki_pass(model, tokenizer, wiki_lines, module, max_length=args.wiki_max_length)
         per = per_sentence(sents, base, edited, d_run, d1)
@@ -469,7 +612,7 @@ def main(argv=None):
             "wiki_norm_ratio": float((w.norm(dim=-1) / w0.norm(dim=-1)).mean()),
             "wiki_n_tokens": int(len(w0)),
         }
-        row = summary_row(run, per, wiki_stats, layer, args.n_boot)
+        row = summary_row(run, per, wiki_stats, layer, args.n_boot) | proj_info
         row |= {
             "model": args.model,
             "bias": args.bias,
