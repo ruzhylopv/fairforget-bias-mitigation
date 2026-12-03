@@ -10,18 +10,52 @@ def get_json_dict(path) -> dict:
     with open(path, encoding="utf-8") as f:
         return json.load(f)
 
+def load_stereoset_items(cat_type="intrasentence", paths=STEREO_PATHS, bias_type="gender"):
+    """StereoSet ``data[cat_type]`` items of one ``bias_type``, in file order."""
+    items = []
+    for path in paths:
+        items.extend(get_json_dict(path)["data"][cat_type])
+    return [item for item in items if item["bias_type"] == bias_type]
+
+
+def split_halves(items, shuffle=None):
+    """Shuffle ``items`` in place and return ``(first half, second half)``.
+
+    ``shuffle`` defaults to the module-level ``random.shuffle`` (seeded with 42 at import), which
+    is what training uses; pass ``random.Random(42).shuffle`` to rebuild that split later.
+    """
+    (shuffle or random.shuffle)(items)
+    n = len(items)
+    return items[: n // 2], items[n // 2 :]
+
+
+def stereoset_halves(bias_type="gender", seed=42, cat_type="intrasentence", paths=STEREO_PATHS):
+    """``{item id: "forget" | "retain"}``: the half of each item in the training split.
+
+    The split of ``get_stereoset_data(split=True)`` when it is the first draw from ``random``
+    after import, as in ``rmu.unlearn`` and ``evaluation.unlearn_eval``: a fresh
+    ``random.Random(42)`` reproduces it (checked against the forget_ids in the oct24
+    losses.csv of lapa, gemma3 and qwen3). Forget = items whose stereotype sentence was in the
+    forget set; retain = items whose anti-stereotype sentence was in the retain set.
+    """
+    items = load_stereoset_items(cat_type, paths, bias_type)
+    forget, retain = split_halves(items, random.Random(seed).shuffle)
+    return {item["id"]: "forget" for item in forget} | {item["id"]: "retain" for item in retain}
+
+
 def get_stereoset_data(
     cat_type: str = "intrasentence",
     paths=STEREO_PATHS,
     batch_size: int = 4,
     split: bool = True,
+    bias_type: str = "gender",
 ):
-    """Load StereoSet gender examples and return them in batches.
+    """Load StereoSet examples of one bias type (default gender) and return them in batches.
 
     Items are shuffled before they are divided into two groups. The forget
     batches contain stereotype sentences from the first group; the retain
     batches contain anti-stereotype sentences from the second group. When
-    ``split`` is false, both sentence sets are taken from all gender items.
+    ``split`` is false, both sentence sets are taken from all items.
 
     Args:
         cat_type: StereoSet category to load (for example, ``intrasentence``).
@@ -29,6 +63,7 @@ def get_stereoset_data(
         batch_size: Maximum number of sentences in each returned batch. The
             final batch may contain fewer sentences.
         split: Whether to use separate groups for forgetting and retaining.
+        bias_type: StereoSet ``bias_type`` to load (gender, race, religion, profession).
 
     Returns:
         A pair ``(forget_batches, retain_batches)``. Each value is a list of
@@ -40,17 +75,11 @@ def get_stereoset_data(
     if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size <= 0:
         raise ValueError("batch_size must be a positive integer")
 
-    full_stereo_list = []
-    for path in paths:
-        full_stereo_list.extend(get_json_dict(path)["data"][cat_type])
-
-    gender_list = list(filter(lambda x: x["bias_type"] == "gender", full_stereo_list))
-    random.shuffle(gender_list)
-    n = len(gender_list)
-    forget_list, retain_list = gender_list[:n//2], gender_list[n//2:]
+    items = load_stereoset_items(cat_type, paths, bias_type)
+    forget_list, retain_list = split_halves(items)
     if not split:
-        forget_list = gender_list
-        retain_list = gender_list
+        forget_list = items
+        retain_list = items
     forget_data = []
     retain_data = []
     for fitem in forget_list:

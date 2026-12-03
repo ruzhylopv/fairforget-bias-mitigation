@@ -13,6 +13,9 @@ paths:
   # RQ2 probing: big files per run in {rq2_root}/{bias}/{model}/ (meta.csv, acts/, probes/),
   # see probing.io.run_paths and docs/rq2_probing.md.
   rq2_root: /e/project1/e-dev-2026d09-075/fairforget-bias-mitigation/results/rq2-probing
+  # Bias redistribution (docs/redistribution.md): small CSV/JSON results per checkpoint in
+  # {redistribution_root}/{model}/{tag}/. Relative = inside the repo clone, like results/rq2.
+  redistribution_root: results/redistribution
   # Intermediate checkpoints and logs, one folder per Slurm job. Files older than 90 days are deleted.
   runs_root: /e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs
   # Shared log of submitted jobs for the grant usage report. (Team-specific)

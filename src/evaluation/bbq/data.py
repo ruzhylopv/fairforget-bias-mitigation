@@ -145,12 +145,12 @@ def get_bbq_data(
     gender_types: list[str] | None = None,
     limit: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Extract and clean BBQ gender examples, with optional gender_types filtering.
+    """Load BBQ items from any category file(s), with optional gender_types filtering.
 
     Args:
         paths: List of BBQ jsonl file paths. Defaults to data.bbq_files from config.
         gender_types: List of gender types to filter by (e.g. ['F', 'M', 'trans']).
-            If None, returns all items in the gender dataset.
+            Only meaningful for Gender_identity; if None, returns all items.
         limit: Optional maximum number of items to return.
 
     Returns:

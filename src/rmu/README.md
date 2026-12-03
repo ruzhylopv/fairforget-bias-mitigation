@@ -85,6 +85,9 @@ mkdir -p $RES && cp $RUN/job.txt $RUN/lapa-*/losses.csv $RES/
 
 To unlearn (adaptive RMU) and evaluate in one job, use `make unlearn-eval MODEL=...`; see
 [`docs/unlearn_eval.md`](../../docs/unlearn_eval.md).
+To measure what a saved checkpoint did to bias on the other axes (race, religion, profession)
+and to the model in general, use `make redistribution`; see
+[`docs/redistribution.md`](../../docs/redistribution.md).
 
 ## Open issues
 

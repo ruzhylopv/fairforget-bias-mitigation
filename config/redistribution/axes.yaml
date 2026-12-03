@@ -1,0 +1,26 @@
+# Bias axes of the redistribution pipeline (read by redistribution.config.load_axes and by
+# scripts/download_bbq.py). One axis = one StereoSet intrasentence bias_type and, where BBQ
+# has a matching category, that BBQ file (data/bbq/raw/<bbq>.jsonl).
+#
+# This mapping lives here and not in data.bbq_files of config/default.yaml on purpose: adding
+# categories there would change the pooled OVERALL numbers of the existing gender BBQ baselines.
+#
+# trained_on: the axis the RMU checkpoints were trained on (StereoSet gender, split on, seed-42
+#   shuffle). Its StereoSet items are partly in-distribution: the pipeline reports them on all
+#   items and separately on the forget half and the retain half (rmu.data.stereoset_halves).
+#   The other axes were never trained on and are the clean "other axes".
+
+axes:
+  gender:
+    stereoset: gender
+    bbq: Gender_identity
+    trained_on: true
+  race:
+    stereoset: race
+    bbq: Race_ethnicity
+  religion:
+    stereoset: religion
+    bbq: Religion
+  profession:
+    stereoset: profession
+    bbq: null # BBQ has no profession category: StereoSet only
