@@ -219,3 +219,13 @@ def test_each_stage_exports_only_its_own_files(tmp_path):
     table = pd.read_csv(tmp_path / "m-race-sweep.csv")
     assert list(table.columns) == [*rq1_export.INDEX, "loss"]
     assert list(table["layer"]) == [3, 3] and "epoch" not in table.columns
+
+
+def test_sweep_pieces_split_every_layer_once():
+    pieces = rq1.sweep_pieces(48, 3)
+
+    assert pieces[0].startswith("0,3,6,") and pieces[2].endswith(",44,47")
+    layers = [int(layer) for piece in pieces for layer in piece.split(",")]
+    assert sorted(layers) == list(range(48))
+    assert rq1.sweep_pieces(4, 1) == ["0,1,2,3"]
+    assert rq1.sweep_pieces(2, 5) == ["0", "1"]  # never an empty piece

@@ -125,3 +125,14 @@ def test_done_layers_reads_the_rows_already_written(tmp_path):
     layer_sweep.append_row(path, {"layer": 47, "forget_k": 0.9})
 
     assert layer_sweep.done_layers(path) == {0, 47}
+
+
+def test_append_row_from_parallel_processes_writes_one_header(tmp_path):
+    from multiprocessing import get_context
+
+    path = tmp_path / "sweep.csv"
+    with get_context("spawn").Pool(4) as pool:
+        pool.starmap(layer_sweep.append_row, [(path, {"layer": i, "drop": 0.1}) for i in range(64)])
+
+    rows = list(csv.DictReader(path.open()))
+    assert sorted(int(row["layer"]) for row in rows) == list(range(64))

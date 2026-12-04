@@ -19,6 +19,7 @@ The last row, step = number of steps, holds only the drift after training. ``rot
 empty for ``--data stereoset``.
 """
 
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -85,7 +86,8 @@ def export(folder, model, bias, data, rotation, runs, parts=("single", "sweep"))
 
     def write(table, experiment):
         path = folder / csv_name(model, bias, experiment)
-        tmp = path.with_suffix(".csv.tmp")
+        # Per process: parallel sweep jobs export the same file when each of them ends.
+        tmp = path.with_suffix(f".csv.{os.getpid()}.tmp")
         with_index(table, keys, experiment).to_csv(tmp, index=False)
         tmp.replace(path)  # atomic: a reader never sees a half-written file
         written.append(path)

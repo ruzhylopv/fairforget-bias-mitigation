@@ -5,7 +5,7 @@
 #
 #   bias     gender, profession or race (religion is not part of RQ1)
 #   single   one job: activation check, then RMU at layer LOW (paired and split) and HIGH (split)
-#   sweep    the layer sweep (split), as SWEEP_PIECES jobs in a row
+#   sweep    the layer sweep (split), as SWEEP_PIECES jobs running side by side
 #   all      (default) single and sweep, submitted side by side (they don't depend on each other)
 #
 # Outputs: <paths.runs_root>/rq1/<model>/<bias>/rotation_<r>/ (the same folder for every job),
@@ -16,18 +16,19 @@
 #
 # Optional settings:
 #   SINGLE_TIME (default 06:00:00), SWEEP_TIME (default 12:00:00)
-#   SWEEP_PIECES (default 1): the sweep as that many jobs in a row (afterany: each continues
-#                with the layers the previous one did not finish)
+#   SWEEP_PIECES (default 1): the sweep as that many parallel jobs, each with its own layers
+#                (interleaved: piece i gets i, i+n, ...); they share sweep.csv. Each job is a
+#                whole node, so n pieces bill n nodes at once
 #   ROTATIONS (default 0): RQ2 rotations, e.g. 0-4; each rotation gets its own jobs
 #   DATA (default rq2): rq2 = RQ2's held-out targets with drift; stereoset = the oct18 item
 #                halves (for the gender reproduction check; no rotations)
 #   EXTRA_ARGS: more rmu.rq1 options, e.g. "--low 5 --high 24" or "--max_num_batches 5" (test)
-#   JOB_DEPENDENCY: dependency of the first job submitted (e.g. afterok:1234567)
+#   JOB_DEPENDENCY: dependency of every job submitted (e.g. afterok:1234567)
 #   DRY_RUN=1: only the dry run, nothing is submitted
 set -eo pipefail
 
 if [[ $# -lt 2 ]]; then
-    sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
 fi
 MODEL=$1
@@ -60,6 +61,21 @@ for r in $rotations; do
         $base $rot --stage "$stage" --dry_run
     done
 done
+
+pieces=${SWEEP_PIECES:-1}
+sweep_layers=("")  # one piece: rmu.rq1's default, every layer
+if [[ $stages == *sweep* && $pieces -gt 1 ]]; then
+    if [[ " ${EXTRA_ARGS:-} " == *" --layers "* ]]; then
+        echo "SWEEP_PIECES > 1 splits every layer of the model; drop --layers from EXTRA_ARGS" >&2
+        exit 1
+    fi
+    mapfile -t sweep_layers < <(python -c \
+        "from rmu.rq1 import num_layers, sweep_pieces as s; print(*s(num_layers('$MODEL'), $pieces), sep='\n')")
+    pieces=${#sweep_layers[@]}
+    for i in "${!sweep_layers[@]}"; do
+        echo "sweep piece $((i + 1))/$pieces: layers ${sweep_layers[i]}"
+    done
+fi
 [[ -n ${DRY_RUN:-} ]] && exit 0
 
 submit() {  # submit <purpose> <time> <name> <dependency> <stage> <rotation args>; prints job id
@@ -77,11 +93,10 @@ for r in $rotations; do
             "${JOB_DEPENDENCY:-}" single "$rot" >/dev/null
     fi
     if [[ $stages == *sweep* ]]; then
-        dep=${JOB_DEPENDENCY:-}
-        for ((i = 1; i <= ${SWEEP_PIECES:-1}; i++)); do
-            b=$(submit "rq1 sweep ($i/${SWEEP_PIECES:-1}): $label" "${SWEEP_TIME:-12:00:00}" \
-                rq1-sweep "$dep" sweep "$rot")
-            dep=afterany:$b
+        for i in "${!sweep_layers[@]}"; do
+            layers=${sweep_layers[i]:+--layers ${sweep_layers[i]}}
+            submit "rq1 sweep ($((i + 1))/$pieces): $label" "${SWEEP_TIME:-12:00:00}" \
+                rq1-sweep "${JOB_DEPENDENCY:-}" sweep "$rot $layers" >/dev/null
         done
     fi
 done
