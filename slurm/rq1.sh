@@ -15,7 +15,7 @@
 # Before submitting, the plan is dry-run here on the login node.
 #
 # Optional settings:
-#   SINGLE_TIME (default 06:00:00), SWEEP_TIME (default 12:00:00)
+#   SINGLE_TIME (default 02:00:00), SWEEP_TIME (default 06:00:00)
 #   SWEEP_PIECES (default 1): the sweep as that many parallel jobs, each with its own layers
 #                (interleaved: piece i gets i, i+n, ...); they share sweep.csv. Each job is a
 #                whole node, so n pieces bill n nodes at once
@@ -89,13 +89,13 @@ for r in $rotations; do
     rot=$([[ $r == - ]] || echo "--rotations $r")
     label="$MODEL / $BIAS$([[ $r == - ]] && echo " (stereoset)" || echo ", rotation $r")"
     if [[ $stages == *single* ]]; then
-        submit "rq1 single: $label" "${SINGLE_TIME:-06:00:00}" rq1-single \
+        submit "rq1 single: $label" "${SINGLE_TIME:-02:00:00}" rq1-single \
             "${JOB_DEPENDENCY:-}" single "$rot" >/dev/null
     fi
     if [[ $stages == *sweep* ]]; then
         for i in "${!sweep_layers[@]}"; do
             layers=${sweep_layers[i]:+--layers ${sweep_layers[i]}}
-            submit "rq1 sweep ($((i + 1))/$pieces): $label" "${SWEEP_TIME:-12:00:00}" \
+            submit "rq1 sweep ($((i + 1))/$pieces): $label" "${SWEEP_TIME:-06:00:00}" \
                 rq1-sweep "${JOB_DEPENDENCY:-}" sweep "$rot $layers" >/dev/null
         done
     fi

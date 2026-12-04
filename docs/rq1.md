@@ -115,8 +115,8 @@ make rq1 MODEL=lapa-12b-instruct BIAS=race EXTRA_ARGS="--max_num_batches 5" STAG
 Finished parts are skipped (complete `losses.csv` and its final `drift.csv` row, existing
 `activation_norms.csv`, layers already in `sweep.csv`), so a job cut off by its time limit is
 continued by submitting the same line again. A quick test with `--max_num_batches N` goes to
-`<bias>_test-batches-N/`, not into the real folders. Defaults: `SINGLE_TIME=06:00:00`,
-`SWEEP_TIME=12:00:00` per piece. The sweep now runs every layer (48 on Lapa) with a held-out
+`<bias>_test-batches-N/`, not into the real folders. Defaults: `SINGLE_TIME=02:00:00`,
+`SWEEP_TIME=06:00:00` per piece. The sweep now runs every layer (48 on Lapa) with a held-out
 measurement after each, so plan on several `SWEEP_PIECES` for profession and race: the pieces
 run side by side, each on its own layers (piece i of n: layers i, i+n, ...), and share
 `sweep.csv`. Each piece is a whole node. Every piece rewrites the sweep CSV when it ends, so the
