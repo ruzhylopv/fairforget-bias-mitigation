@@ -61,6 +61,15 @@ def num_layers(model_name_or_path):
     return config.get_text_config().num_hidden_layers
 
 
+def sweep_pieces(n_layers, pieces):
+    """The sweep's layers 0..n-1 as ``pieces`` comma-separated sets for parallel jobs.
+
+    Interleaved (piece i gets layers i, i + pieces, ...), so every piece spans the whole
+    depth and a piece that fails leaves gaps spread out rather than one missing block."""
+    pieces = max(1, min(pieces, n_layers))
+    return [",".join(map(str, range(i, n_layers, pieces))) for i in range(pieces)]
+
+
 def default_layers(n_layers):
     """(LOW, HIGH) at the short paper's relative depths; 7 and 32 for 48 layers."""
     return round(LOW_DEPTH * n_layers), round(HIGH_DEPTH * n_layers)

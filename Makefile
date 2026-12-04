@@ -59,7 +59,7 @@ submit:
 #   make rq1 MODEL=lapa-12b-instruct BIAS=race STAGE=single   # or STAGE=sweep
 #   make rq1 MODEL=lapa-12b-instruct BIAS=race DRY_RUN=1      # only print the plan
 #   make rq1 MODEL=lapa-12b-instruct BIAS=gender DATA=stereoset  # oct18 reproduction check
-# Optional: ROTATIONS=0-4 (default 0), SINGLE_TIME, SWEEP_TIME, SWEEP_PIECES=n,
+# Optional: ROTATIONS=0-4 (default 0), SINGLE_TIME, SWEEP_TIME, SWEEP_PIECES=n (parallel jobs),
 # EXTRA_ARGS="--low 5 --high 24"
 rq1:
 	@test -n "$(BIAS)" || \

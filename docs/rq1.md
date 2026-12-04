@@ -108,16 +108,20 @@ continue from them, and `scripts/rq1_report.py` reads them.
 make rq1 MODEL=lapa-12b-instruct BIAS=gender DRY_RUN=1   # prints the plan, submits nothing
 make rq1 MODEL=lapa-12b-instruct BIAS=gender             # single job + sweep job, rotation 0
 make rq1 MODEL=lapa-12b-instruct BIAS=race ROTATIONS=0-4 # every rotation, its own jobs each
-make rq1 MODEL=lapa-12b-instruct BIAS=race STAGE=sweep SWEEP_PIECES=3   # long sweep: 3 jobs in a row
+make rq1 MODEL=lapa-12b-instruct BIAS=race STAGE=sweep SWEEP_PIECES=3   # sweep as 3 parallel jobs
 make rq1 MODEL=lapa-12b-instruct BIAS=race EXTRA_ARGS="--max_num_batches 5" STAGE=single  # quick test
 ```
 
 Finished parts are skipped (complete `losses.csv` and its final `drift.csv` row, existing
 `activation_norms.csv`, layers already in `sweep.csv`), so a job cut off by its time limit is
 continued by submitting the same line again. A quick test with `--max_num_batches N` goes to
-`<bias>_test-batches-N/`, not into the real folders. Defaults: `SINGLE_TIME=06:00:00`,
-`SWEEP_TIME=12:00:00` per piece. The sweep now runs every layer (48 on Lapa) with a held-out
-measurement after each, so plan on several `SWEEP_PIECES` for profession and race.
+`<bias>_test-batches-N/`, not into the real folders. Defaults: `SINGLE_TIME=02:00:00`,
+`SWEEP_TIME=06:00:00` per piece. The sweep now runs every layer (48 on Lapa) with a held-out
+measurement after each, so plan on several `SWEEP_PIECES` for profession and race: the pieces
+run side by side, each on its own layers (piece i of n: layers i, i+n, ...), and share
+`sweep.csv`. Each piece is a whole node. Every piece rewrites the sweep CSV when it ends, so the
+last one to finish leaves the complete file; after a failed piece, resubmit (finished layers are
+skipped) or rebuild with `--stage export`.
 
 Before the first real run, check that RQ2's files exist for the model and bias type
 (`<paths.rq2_root>/<bias>/<model>/meta.csv` and `probes/folds.csv`); the dry run fails

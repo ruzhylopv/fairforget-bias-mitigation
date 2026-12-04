@@ -13,6 +13,8 @@ averaged over the last steps. The models are loaded once and the weights restore
 """
 
 import csv
+import fcntl
+import os
 from argparse import Namespace
 from pathlib import Path
 
@@ -67,13 +69,19 @@ def summarize_layer(layer, rows, last=LAST_STEPS):
 
 
 def append_row(path, row):
-    """Append to a CSV, writing the header first if the file is new."""
-    new = not Path(path).exists()
+    """Append to a CSV, writing the header first if the file is new.
+
+    Locked, because parallel sweep jobs (``make rq1 SWEEP_PIECES=n``) share one sweep.csv:
+    only one of them may find it empty and write the header."""
     with open(path, "a", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=list(row))
-        if new:
-            writer.writeheader()
-        writer.writerow(row)
+        fcntl.flock(file, fcntl.LOCK_EX)
+        try:
+            writer = csv.DictWriter(file, fieldnames=list(row))
+            if os.fstat(file.fileno()).st_size == 0:  # checked under the lock
+                writer.writeheader()
+            writer.writerow(row)
+        finally:
+            fcntl.flock(file, fcntl.LOCK_UN)
 
 
 def done_layers(path):
