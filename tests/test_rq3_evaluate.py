@@ -225,3 +225,101 @@ def test_find_runs_expands_a_sweep_folder(tmp_path):
     ]
     with pytest.raises(FileNotFoundError):
         evaluate.find_runs(str(tmp_path / "missing"))
+
+
+# --------------------------------------------------------------------------- perplexity
+
+
+def test_wiki_pass_nll_is_the_models_own_loss_and_ignores_padding():
+    model, tok = tiny_model(), WordTokenizer()
+    module = model.model.layers[2]
+    lines = ["a b c d e f", "x y", "p q r s"]
+    h, nll, line = evaluate.wiki_pass(model, tok, lines, module, batch_size=3, nll=True)
+    # The activations are those of the pass that stops at the hooked layer.
+    assert torch.equal(h, evaluate.wiki_pass(model, tok, lines, module, batch_size=3))
+    # Every word token is scored once (BOS and padding never), each line's own tokens.
+    assert line.tolist() == [0] * 6 + [1] * 2 + [2] * 4
+    for i, text in enumerate(lines):  # alone (no padding): Hugging Face's own loss
+        ids = torch.tensor([tok.ids(text)])
+        loss = model(input_ids=ids, labels=ids).loss.item()
+        assert nll[line == i].mean() == pytest.approx(loss, rel=1e-5)
+    ppl = evaluate.ppl_stats(nll, nll, line, n_boot=50)
+    assert ppl["wiki_ppl"] == pytest.approx(np.exp(nll.mean()))
+    assert ppl["wiki_ppl_n_tokens"] == 12
+
+
+def test_predicted_mask_skips_padding_bos_and_a_first_token_without_context():
+    enc = {
+        "words": torch.tensor([[False, False, True, True], [True, True, True, True]]),
+        "attention_mask": torch.tensor([[0, 1, 1, 1], [1, 1, 1, 1]]),
+    }
+    # Row 0: [pad, BOS, w, w]; row 1 has no BOS (Qwen3): its first token is not predicted.
+    assert evaluate.predicted_mask(enc).tolist() == [[False, True, True], [True, True, True]]
+
+
+def test_ppl_stats_paired_difference_and_ci():
+    rng = np.random.default_rng(0)
+    line = np.repeat(np.arange(10), 5)
+    nll0 = rng.uniform(1, 3, 50)
+    same = evaluate.ppl_stats(nll0, nll0.copy(), line, n_boot=200)
+    assert same["wiki_dppl"] == 0 and same["wiki_dppl_low"] == same["wiki_dppl_high"] == 0
+    worse = evaluate.ppl_stats(nll0, nll0 + 0.1, line, n_boot=200)
+    assert worse["wiki_ppl"] == pytest.approx(worse["wiki_ppl0"] * np.exp(0.1))
+    assert 0 < worse["wiki_dppl_low"] <= worse["wiki_dppl"] <= worse["wiki_dppl_high"]
+    with pytest.raises(ValueError, match="different tokens"):
+        evaluate.ppl_stats(nll0, nll0[:-1], line, n_boot=10)
+
+
+def test_end_to_end_perplexity_unchanged_by_zero_edits_and_add_ppl(tmp_path, monkeypatch):
+    rq2_root, direction_file = fake_tiny_rq2_run(tmp_path)
+    monkeypatch.setattr("rmu.utils.load_model", lambda name: (tiny_model(), WordTokenizer()))
+    sweep = tmp_path / "sweep"
+    common = ["--model", MODEL, "--layer", "3", "--rq2_root", str(rq2_root),
+              "--direction_file", str(direction_file)]  # fmt: skip
+    # lr 0: the trained matrices are written back unchanged, a run with zero edits.
+    rab.main(common + ["--c", "5", "--alpha_anti", "1", "--alpha_wiki", "0", "--lr", "0",
+                       "--steps", "2", "--output_root", str(sweep)])  # fmt: skip
+    argv = common + ["--runs", f"{sweep},proj:d1:c=0,proj:d1:c=20", "--n_wiki", "6",
+                     "--wiki_max_length", "16", "--n_boot", "50"]  # fmt: skip
+
+    summary_path = evaluate.main(argv)
+
+    s = pd.read_csv(summary_path).set_index("run")
+    assert len(s) == 4
+    for run in s.index:
+        assert s.loc[run, "wiki_ppl0"] == s.loc["base", "wiki_ppl0"] > 1
+        assert s.loc[run, "wiki_ppl_n_tokens"] == s.loc["base", "wiki_ppl_n_tokens"] > 0
+    for run in ("base", "rab", "proj_d1_c0_both"):
+        row = s.loc[run] if run != "rab" else s[s["kind"] == "rab"].iloc[0]
+        assert row["wiki_ppl"] == row["wiki_ppl0"] and row["wiki_dppl"] == 0
+        assert row["wiki_dppl_low"] == row["wiki_dppl_high"] == 0
+    flip = s.loc["proj_d1_c20_both"]
+    assert flip["wiki_dppl"] != 0 and flip["wiki_dppl_low"] <= flip["wiki_dppl_high"]
+
+    # Runs evaluated before perplexity existed: drop the columns, as an old summary.json has.
+    ppl_cols = [c for c in s.columns if c.startswith("wiki_ppl") or c.startswith("wiki_dppl")
+                or c.startswith("wiki_nll")]  # fmt: skip
+    old = {}
+    for summary in sweep.rglob("summary.json"):
+        row = json.loads(summary.read_text())
+        old[row["run"]] = row
+        summary.write_text(json.dumps({k: v for k, v in row.items() if k not in ppl_cols}))
+    pd.read_csv(summary_path).drop(columns=ppl_cols).to_csv(summary_path, index=False)
+    mtime = summary_path.stat().st_mtime
+    evaluate.main(argv)  # without --add_ppl: everything counts as evaluated
+    assert summary_path.stat().st_mtime == mtime
+
+    evaluate.main(argv + ["--add_ppl"])
+
+    again = pd.read_csv(summary_path).set_index("run")
+    for run, row in old.items():
+        new = json.loads((metrics_dir_of(sweep, run) / "summary.json").read_text())
+        assert {k: new[k] for k in ppl_cols} == pytest.approx({k: row[k] for k in ppl_cols})
+        assert new["val_forget_drift"] == row["val_forget_drift"] and "wiki_ppl_added" in new
+        assert again.loc[run, "wiki_ppl"] == pytest.approx(row["wiki_ppl"])
+
+
+def metrics_dir_of(sweep, run):
+    if run == "base":
+        return sweep / "base_rotation_0" / "metrics"
+    return sweep / run / "metrics"

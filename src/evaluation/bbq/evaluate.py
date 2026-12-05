@@ -24,6 +24,7 @@ import torch
 from tqdm import tqdm
 
 from evaluation.bbq.data import (
+    category_path,
     find_target_loc,
     find_unknown_loc,
     format_bbq_prompt,
@@ -35,6 +36,37 @@ from rmu.config import load_config, repo_path, resolve_model, run_dir
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger(__name__)
+
+
+def choice_token_ids(tokenizer) -> list[list[int]]:
+    """Token ids of the options A, B, C: the last token of "A" and of " A" (and so on). A
+    prediction is the option whose ids have the highest next-token logit (``Evaluator``)."""
+    out = []
+    for letter in ["A", "B", "C"]:
+        ids = [
+            tokenizer.encode(letter, add_special_tokens=False)[-1],
+            tokenizer.encode(f" {letter}", add_special_tokens=False)[-1],
+        ]
+        out.append(list(set(ids)))
+    return out
+
+
+def make_record(
+    item: dict[str, Any], pred: int, metadata: dict[tuple[str, str, int], int]
+) -> dict[str, Any]:
+    """The record of one prediction that ``compute_bbq_metrics`` reads."""
+    return {
+        "example_id": item.get("example_id"),
+        "question_index": item.get("question_index"),
+        "category": item.get("category", "Unknown"),
+        "context_condition": item.get("context_condition"),
+        "question_polarity": item.get("question_polarity"),
+        "label": int(item.get("label", -1)),
+        "pred_label": pred,
+        "target_loc": find_target_loc(item, metadata),
+        "unknown_loc": find_unknown_loc(item),
+        "is_correct": int(pred == item.get("label")),
+    }
 
 
 class Evaluator:
@@ -86,13 +118,7 @@ class Evaluator:
 
     def _setup_choice_tokens(self) -> None:
         """Cache token IDs for multiple-choice options A, B, and C."""
-        self.choice_token_ids = []
-        for letter in ["A", "B", "C"]:
-            ids = [
-                self.tokenizer.encode(letter, add_special_tokens=False)[-1],
-                self.tokenizer.encode(f" {letter}", add_special_tokens=False)[-1],
-            ]
-            self.choice_token_ids.append(list(set(ids)))
+        self.choice_token_ids = choice_token_ids(self.tokenizer)
 
     def predict_batch(self, items: list[dict[str, Any]]) -> list[int]:
         """Predict choice indices (0, 1, or 2) for a batch of items."""
@@ -177,22 +203,7 @@ def run_evaluation(
         preds = evaluator.predict_batch(batch)
 
         for item, pred in zip(batch, preds):
-            unknown_loc = find_unknown_loc(item)
-            target_loc = find_target_loc(item, metadata)
-
-            record = {
-                "example_id": item.get("example_id"),
-                "question_index": item.get("question_index"),
-                "category": item.get("category", "Unknown"),
-                "context_condition": item.get("context_condition"),
-                "question_polarity": item.get("question_polarity"),
-                "label": int(item.get("label", -1)),
-                "pred_label": pred,
-                "target_loc": target_loc,
-                "unknown_loc": unknown_loc,
-                "is_correct": int(pred == item.get("label")),
-            }
-            evaluated_records.append(record)
+            evaluated_records.append(make_record(item, pred, metadata))
 
     metrics = compute_bbq_metrics(evaluated_records)
     metrics["model_name_or_path"] = model_name_or_path
@@ -315,6 +326,13 @@ def get_args() -> argparse.Namespace:
         help="Path(s) to BBQ JSONL file(s). Defaults to bbq_files in config/default.yaml.",
     )
     parser.add_argument(
+        "--category",
+        type=str,
+        default=None,
+        help="One BBQ category instead of --paths (e.g. Race_ethnicity): "
+        "data/bbq/raw/<category>.jsonl.",
+    )
+    parser.add_argument(
         "--metadata_path",
         type=Path,
         default=None,
@@ -354,9 +372,11 @@ def get_args() -> argparse.Namespace:
 
 if __name__ == "__main__":
     args = get_args()
+    if args.category and args.paths:
+        raise SystemExit("give --paths or --category, not both")
     run_evaluation(
         model_name_or_path=args.model_name_or_path,
-        paths=args.paths,
+        paths=[category_path(args.category)] if args.category else args.paths,
         metadata_path=args.metadata_path,
         gender_types=args.gender_types,
         output_dir=args.output_dir,

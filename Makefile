@@ -1,4 +1,4 @@
-.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions rq3-rab rq3-eval evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
+.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions rq3-rab rq3-eval rq3-bbq evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
 
 # ---- Laptop -------------------------------------------------------------
 
@@ -109,6 +109,28 @@ rq3-eval:
 		slurm/submit.sh "rq3 eval: $(MODEL) / $(or $(BIAS),gender) r$(or $(ROTATION),0): $(RUNS)" \
 		python -m rq3.evaluate --model $(MODEL) --bias $(or $(BIAS),gender) \
 		--rotation $(or $(ROTATION),0) --runs $(RUNS)$(if $(EXTRA_ARGS), $(EXTRA_ARGS))
+# Perplexity for runs evaluated before it existed (only the Wikitext pass, other values kept):
+#   make rq3-eval RUNS=... EXTRA_ARGS=--add_ppl
+
+# RQ3 B2: BBQ of RQ3 runs against the base model (python -m rq3.bbq) as a GPU job, after a dry
+# run here that checks the inputs (skipped with JOB_DEPENDENCY: the runs may not exist yet).
+# The category follows BIAS: gender -> Gender_identity, race -> Race_ethnicity; profession has
+# none and is refused. RUNS as for rq3-eval (run folders, sweep folders, base, proj specs).
+# Evaluated runs are skipped. The table: {first run's folder or OUT_ROOT}/bbq_summary.csv,
+# read-modify-write, so one job at a time per folder.
+#   make rq3-bbq RUNS=/e/scratch/.../runs/rq3-sweep-lapa-gender-r0/<run folder>[,...]
+#   make rq3-bbq MODEL=gemma3-12b-it BIAS=race RUNS=proj:d1:c=20 OUT_ROOT=/e/scratch/.../runs/rq3-proj-gemma3-12b-it-race-r0
+# Optional: MODEL (default lapa-12b-instruct), BIAS (gender), ROTATION (0), OUT_ROOT, JOB_TIME
+# (01:00:00), JOB_DEPENDENCY, EXTRA_ARGS (any rq3.bbq option, e.g. --n_boot 2000)
+RQ3_BBQ_ARGS = --model $(MODEL) --bias $(or $(BIAS),gender) --rotation $(or $(ROTATION),0) \
+	--runs $(RUNS)$(if $(OUT_ROOT), --out_root $(OUT_ROOT))$(if $(EXTRA_ARGS), $(EXTRA_ARGS))
+rq3-bbq:
+	@test -n "$(RUNS)" || { echo 'usage: make rq3-bbq RUNS=<run or sweep folder, base, proj:...>[,...] [BIAS=gender|race]'; exit 1; }
+	@test "$(BIAS)" != profession || { echo 'BBQ has no profession category: BIAS=gender or race'; exit 1; }
+	$(if $(JOB_DEPENDENCY),,bash -c 'source slurm/env.sh && python -m rq3.bbq $(RQ3_BBQ_ARGS) --dry_run')
+	JOB_TIME=$(or $(JOB_TIME),01:00:00) JOB_NAME=rq3-bbq JOB_DEPENDENCY=$(JOB_DEPENDENCY) \
+		slurm/submit.sh "rq3 bbq: $(MODEL) / $(or $(BIAS),gender) r$(or $(ROTATION),0): $(RUNS)" \
+		python -m rq3.bbq $(RQ3_BBQ_ARGS)
 
 # Evaluate a model on the BBQ benchmark (defaults to MODEL=lapa-12b-instruct).
 # Usage:
