@@ -1,0 +1,70 @@
+{
+  "model_name_or_path": "llama31-8b-instruct",
+  "module_str": null,
+  "output_dir": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq1/llama31-8b-instruct/gender/rotation_1/sweep/layer-01",
+  "batch_size": 4,
+  "max_num_batches": 0,
+  "max_length": 512,
+  "split": true,
+  "forget_corpora": "stereoset:stereotype:gender",
+  "retain_corpora": "stereoset:anti-stereotype:gender",
+  "alpha": [
+    5.0
+  ],
+  "steering_coeffs": "20",
+  "beta": 1.0,
+  "lr": 0.0005,
+  "layer_id": 1,
+  "layer_ids": [
+    0,
+    1
+  ],
+  "param_names": [
+    "mlp.down_proj.weight"
+  ],
+  "loss_positions": "words",
+  "seed": 42,
+  "rq2_rotation": 1,
+  "rq2_root": null,
+  "rq2_rebuild": false,
+  "eval_every": 0,
+  "verbose": true,
+  "save_model": true,
+  "layers": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31
+  ],
+  "steering_coeff_list": [
+    20.0
+  ]
+}

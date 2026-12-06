@@ -1,0 +1,37 @@
+{
+  "model_name_or_path": "gemma3-12b-it",
+  "module_str": null,
+  "output_dir": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq1/gemma3-12b-it/profession/rotation_1/l7-paired",
+  "batch_size": 4,
+  "max_num_batches": 0,
+  "max_length": 512,
+  "split": false,
+  "forget_corpora": "stereoset:stereotype:profession",
+  "retain_corpora": "stereoset:anti-stereotype:profession",
+  "alpha": [
+    5.0
+  ],
+  "steering_coeffs": "20",
+  "beta": 1.0,
+  "lr": 0.0005,
+  "layer_id": 7,
+  "layer_ids": [
+    5,
+    6,
+    7
+  ],
+  "param_names": [
+    "mlp.down_proj.weight"
+  ],
+  "loss_positions": "words",
+  "seed": 42,
+  "rq2_rotation": 1,
+  "rq2_root": null,
+  "rq2_rebuild": false,
+  "eval_every": 0,
+  "verbose": true,
+  "save_model": false,
+  "steering_coeff_list": [
+    20.0
+  ]
+}
