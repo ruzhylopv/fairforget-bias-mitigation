@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import json
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +17,7 @@ from rmu.utils import (
     get_params,
     load_model,
 )
-from rmu.data import get_stereoset_data
+from rmu.data import DEFAULT_FORGET, DEFAULT_RETAIN, corpus_name, is_paired
 from rmu.config import run_dir
 
 
@@ -93,18 +94,18 @@ def masked_mean(values, keep):
     return (values * keep).sum() / keep.sum()
 
 
-def change_stats(prefix, updated, frozen, direction, words):
-    """Split the change of the activations into shrinking and rotation, per word token.
+def token_stats(updated, frozen, direction):
+    """Per-token change of the activations, three [B, T] float32 tensors:
 
-    ``{prefix}_norm_ratio``: mean of |a| / |a_frozen| (1 = same length, < 1 = shrunk).
-    ``{prefix}_cos_u``: mean cosine between a and the control direction u (rotation towards u).
+    ``norm_ratio`` |a| / |a_frozen| (1 = same length, < 1 = shrunk), ``cos_u`` cos(a, u)
+    (rotation towards the control direction u) and ``drift`` 1 - cos(a, a_frozen) (0 = same
+    direction as the original model).
     """
     updated, frozen = updated.float(), frozen.float()
-    ratio = updated.norm(dim=-1) / frozen.norm(dim=-1)
-    cos_u = torch.nn.functional.cosine_similarity(updated, direction.float(), dim=-1)
     return {
-        f"{prefix}_norm_ratio": masked_mean(ratio, words).item(),
-        f"{prefix}_cos_u": masked_mean(cos_u, words).item(),
+        "norm_ratio": updated.norm(dim=-1) / frozen.norm(dim=-1),
+        "cos_u": torch.nn.functional.cosine_similarity(updated, direction.float(), dim=-1),
+        "drift": 1 - torch.nn.functional.cosine_similarity(updated, frozen, dim=-1),
     }
 
 
@@ -118,6 +119,14 @@ def activation_drift(updated, frozen):
     a = torch.nn.functional.normalize(updated.float(), dim=-1)
     b = torch.nn.functional.normalize(frozen.float(), dim=-1)
     return 0.5 * (a - b).pow(2).sum(dim=-1)
+
+
+def change_stats(prefix, updated, frozen, direction, words):
+    """Split the change of the activations into shrinking and rotation, averaged over the
+    positions in ``words`` ([B, T] bool): ``{prefix}_norm_ratio``, ``{prefix}_cos_u`` and
+    ``{prefix}_drift`` (see ``token_stats``)."""
+    stats = token_stats(updated, frozen, direction)
+    return {f"{prefix}_{name}": masked_mean(values, words).item() for name, values in stats.items()}
 
 
 def print_position_norms(tokenizer, inputs, activations):
@@ -150,6 +159,15 @@ def save_loss_plot(csv_path, title):
         return None
 
 
+def count_batches(args, forget_data_list, retain_data_list):
+    """Training steps of a run: every batch both sides have, capped at --max_num_batches
+    unless it is 0 (= all batches)."""
+    available = min(len(forget_data_list), len(retain_data_list))
+    if args.max_num_batches and args.max_num_batches > 0:
+        return min(args.max_num_batches, available)
+    return available
+
+
 def output_path(args, num_batches):
     """Folder for the unlearned model (and its losses.csv)."""
     if args.output_dir:
@@ -163,7 +181,22 @@ def output_path(args, num_batches):
         f"_layer-{args.layer_id}"
         + (f"_beta-{args.beta:g}" if args.beta is not None else "")
         + f"_positions-{args.loss_positions}"
+        + corpus_tag(args)
     )
+
+
+def corpus_tag(args):
+    """Folder-name suffix for non-default corpora ("" for the StereoSet gender defaults)."""
+    forget = getattr(args, "forget_corpora", None) or DEFAULT_FORGET
+    retain = getattr(args, "retain_corpora", None) or DEFAULT_RETAIN
+    tag = ""
+    if forget != DEFAULT_FORGET:
+        tag += f"_forget-{corpus_name(forget)}"
+    if retain != DEFAULT_RETAIN:
+        tag += f"_retain-{corpus_name(retain)}"
+    if getattr(args, "rq2_rotation", None) is not None:
+        tag += f"_rq2-rotation-{args.rq2_rotation}"
+    return tag
 
 
 def run_rmu(
@@ -174,8 +207,16 @@ def run_rmu(
     retain_data_list,
     args,
     save_model=True,
+    evals=None,
+    eval_every=0,
 ):
     """Train, write losses.csv (and the model unless ``save_model=False``) to output_path.
+
+    ``evals`` (name -> sentence dicts, e.g. ``rmu.heldout`` held-out sets and Wikitext): drift
+    of the hooked layer is measured on them after the last step, and before training and every
+    ``eval_every`` steps if that is > 0, into ``drift.csv`` (``rmu.heldout.measure_drift``).
+    Sentence dicts with RQ2 positions (``idx_last_subtok``) also get ``*_last`` columns in
+    losses.csv: the change at the attribute word's last subtoken.
 
     Returns the losses.csv rows as a list of dicts.
     """
@@ -228,20 +269,39 @@ def run_rmu(
     direction = random_vector / torch.norm(random_vector)
 
     # Number of batches we can actually process.
-    num_batches = min(
-        args.max_num_batches,
-        len(forget_data_list),
-        len(retain_data_list),
-    )
+    num_batches = count_batches(args, forget_data_list, retain_data_list)
 
     path = output_path(args, num_batches)
     path.mkdir(parents=True, exist_ok=True)
+    # All arguments of the run, next to losses.csv (scripts/rq1_report.py reads alpha etc.).
+    with open(path / "rmu_config.json", "w", encoding="utf-8") as file:
+        json.dump(vars(args), file, indent=2, default=str)
     loss_log = LossLog(path / "losses.csv")
     rows = []
     print(f"Logging losses to {path / 'losses.csv'}")
 
     truncation_side = tokenizer.truncation_side
     tokenizer.truncation_side = "right"
+
+    drift_log = LossLog(path / "drift.csv") if evals else None
+
+    def evaluate(step):
+        from rmu.heldout import measure_drift
+
+        for drift_row in measure_drift(
+            updated_model,
+            frozen_model,
+            tokenizer,
+            updated_module,
+            frozen_module,
+            direction,
+            evals,
+            max_length=args.max_length,
+        ):
+            drift_log.write({"step": step, **drift_row})
+
+    if evals and eval_every > 0:
+        evaluate(0)
 
     for epoch in range(1):
         print(f"======= Epoch {epoch} =======")
@@ -377,6 +437,13 @@ def run_rmu(
                     norms = updated_forget_activations.float().norm(dim=-1)
                     row["forget_word_norm"] = masked_mean(norms, unlearn_words).item()
                     row["forget_other_norm"] = masked_mean(norms, ~unlearn_words).item()
+                    # Activation check on the original model: word tokens vs BOS/EOS (special
+                    # tokens inside the attention mask, so without padding). NaN if the
+                    # tokenizer adds no special tokens (e.g. Qwen3 has no BOS).
+                    token_norms = frozen_forget_activations.float().norm(dim=-1)
+                    unlearn_special = unlearn_inputs["attention_mask"].bool() & ~unlearn_words
+                    row["frozen_word_norm"] = masked_mean(token_norms, unlearn_words).item()
+                    row["frozen_special_norm"] = masked_mean(token_norms, unlearn_special).item()
                     target_norms = control_vec.float().norm(dim=-1).expand_as(norms)
                     row["target_word_norm"] = masked_mean(target_norms, unlearn_words).item()
 
@@ -405,6 +472,28 @@ def run_rmu(
                             retain_stat_positions,
                         )
                     )
+                    # RQ2 data: the same at the attribute word's last subtoken.
+                    if "idx_last_subtok" in unlearn_batch[0]:
+                        from rmu.heldout import last_subtok_mask
+
+                        for prefix, batch, inputs, updated, frozen in [
+                            (
+                                "forget_last",
+                                unlearn_batch,
+                                unlearn_inputs,
+                                updated_forget_activations,
+                                frozen_forget_activations,
+                            ),
+                            (
+                                "retain_last",
+                                retain_batch,
+                                retain_inputs,
+                                updated_retain_activations,
+                                frozen_retain_activations,
+                            ),
+                        ]:
+                            mask = last_subtok_mask(inputs, batch)
+                            row.update(change_stats(prefix, updated, frozen, direction, mask))
                     # Lowest per-sentence cosine to the original model: one sentence or the
                     # whole batch behind a dip? forget_ids says which sentences to look at.
                     word_cos = torch.nn.functional.cosine_similarity(
@@ -473,6 +562,14 @@ def run_rmu(
                 loss_log.write(row)
                 rows.append(row)
                 pbar.update(1)
+                step = idx + 1
+                if evals and eval_every > 0 and step % eval_every == 0 and step < num_batches:
+                    evaluate(step)
+
+    if evals:
+        evaluate(num_batches)
+        drift_log.close()
+        print(f"Drift on {', '.join(evals)}: {path / 'drift.csv'}")
 
     tokenizer.truncation_side = truncation_side
     loss_log.close()
@@ -541,6 +638,7 @@ def get_parser(require_model=False):
         "--max_num_batches",
         type=int,
         default=80,
+        help="Maximum number of training steps (batches); 0 = all batches.",
     )
 
     parser.add_argument(
@@ -553,20 +651,24 @@ def get_parser(require_model=False):
         "--split",
         action=argparse.BooleanOptionalAction,
         default=True,
-        help="Use separate StereoSet halves for forget and retain (--no-split uses all items).",
-    )
-
-    # Optional original arguments
-    parser.add_argument(
-        "--retain_corpora",
-        type=str,
-        default=None,
+        help="StereoSet items both corpora could use go to forget or retain, never both "
+        "(halves). --no-split uses all items for both. Has no effect on file corpora.",
     )
 
     parser.add_argument(
         "--forget_corpora",
         type=str,
-        default=None,
+        default=DEFAULT_FORGET,
+        help="Sentences to forget: stereoset:<label>[:<bias_types>] (label stereotype, "
+        "anti-stereotype or unrelated; bias types comma-separated, default gender, 'all' for "
+        "every type) or a .txt/.jsonl/.json/.csv/.tsv sentence file. See rmu.data.",
+    )
+
+    parser.add_argument(
+        "--retain_corpora",
+        type=str,
+        default=DEFAULT_RETAIN,
+        help="Sentences to retain; same format as --forget_corpora.",
     )
 
     # -------------------------------------------------------------
@@ -628,7 +730,8 @@ def get_parser(require_model=False):
         help="Positions the losses average over: 'all' (original WMDP, includes padding and "
         "BOS), 'words' (real tokens only; BOS's huge activations otherwise dominate) or "
         "'diff' (like 'words', but the forget loss starts at the first token that differs "
-        "from the paired anti-stereotype sentence; needs --no-split).",
+        "from the paired retain sentence; needs --no-split and StereoSet forget/retain "
+        "corpora over the same bias types).",
     )
 
     parser.add_argument(
@@ -637,9 +740,52 @@ def get_parser(require_model=False):
         default=42,
     )
 
+    # -------------------------------------------------------------
+    # RQ2 data: held-out targets (rmu.heldout)
+    # -------------------------------------------------------------
+
+    parser.add_argument(
+        "--rq2_rotation",
+        type=int,
+        default=None,
+        help="Train on the training targets of RQ2's rotation (0-4; test = fold r, validation = "
+        "fold r+1) for the bias type of --forget_corpora (stereoset:stereotype:<bias>), and "
+        "measure drift on the held-out folds and Wikitext into drift.csv. Needs RQ2's meta.csv "
+        "and folds.csv for the model (--model_name_or_path must be the short name).",
+    )
+    parser.add_argument(
+        "--rq2_root",
+        type=str,
+        default=None,
+        help="RQ2's data folder (default: paths.rq2_root).",
+    )
+    parser.add_argument(
+        "--rq2_rebuild",
+        action="store_true",
+        help="Build the RQ2 meta and folds from the committed tokenization check instead of "
+        "reading them (laptops; same result as RQ2's files).",
+    )
+    parser.add_argument(
+        "--eval_every",
+        type=int,
+        default=0,
+        help="With --rq2_rotation: also measure drift before training and every N steps "
+        "(0 = only after the last step).",
+    )
+
     parser.add_argument(
         "--verbose",
         action="store_true",
+    )
+
+    parser.add_argument(
+        "--save-model",
+        "--save_model",  # old spelling, kept so existing commands keep working
+        dest="save_model",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Save the unlearned model (~24 GB for a 12B model) next to losses.csv; "
+        "--no-save-model keeps only the losses.",
     )
 
     return parser
@@ -650,9 +796,27 @@ def get_args(parser=None, argv=None):
     parser = parser or get_parser()
     args = parser.parse_args(argv)
 
-    if args.loss_positions == "diff" and args.split:
-        # Only --no-split pairs forget sentence i with the anti-stereotype of the same item.
-        parser.error("--loss_positions diff needs --no-split")
+    try:
+        paired = is_paired(args.forget_corpora, args.retain_corpora)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.rq2_rotation is not None:
+        from rmu.heldout import rq2_bias
+
+        try:
+            rq2_bias(args.forget_corpora, args.retain_corpora)
+        except ValueError as error:
+            parser.error(str(error))
+    if args.loss_positions == "diff":
+        # Only --no-split with matching StereoSet corpora pairs forget sentence i with a
+        # sentence of the same item.
+        if args.split:
+            parser.error("--loss_positions diff needs --no-split")
+        if not paired:
+            parser.error(
+                "--loss_positions diff needs StereoSet forget and retain corpora over the same "
+                "bias types with different labels"
+            )
 
     args.steering_coeff_list = [
         float(c)
@@ -697,13 +861,12 @@ if __name__ == "__main__":
     )
 
     # -------------------------------------------------------------
-    # Load StereoSet
+    # Load forget / retain corpora
     # -------------------------------------------------------------
 
-    forget_batches, retain_batches = get_stereoset_data(
-        batch_size=args.batch_size,
-        split=args.split,
-    )
+    from rmu.heldout import load_run_data
+
+    forget_batches, retain_batches, evals = load_run_data(args)
 
     # -------------------------------------------------------------
     # Run RMU
@@ -716,4 +879,7 @@ if __name__ == "__main__":
         forget_batches,
         retain_batches,
         args,
+        save_model=args.save_model,
+        evals=evals,
+        eval_every=args.eval_every,
     )

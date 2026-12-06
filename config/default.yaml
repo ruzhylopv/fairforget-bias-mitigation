@@ -44,3 +44,7 @@ data:
   wikitext_files:
     train: data/wikitext/raw/train.jsonl.gz
     test: data/wikitext/raw/test.jsonl.gz
+  # RQ1 Wikitext drift: WikiText-2 raw test split, one paragraph per line
+  # (scripts/fetch_wikitext.py); the first wikitext_max_paragraphs are measured.
+  wikitext_test: data/wikitext/wikitext-2-raw-v1-test.txt
+  wikitext_max_paragraphs: 512
