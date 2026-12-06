@@ -37,7 +37,21 @@ def checkpoints(tmp_path_factory):
     tokenizer.save_pretrained(root / "moved")
     rmu = {"layer_id": 1, "seed": 7, "split": True, "beta": 1.0}
     (root / "moved" / "rmu_config.json").write_text(json.dumps(rmu))
+    # The same change as a weights-only run folder (rq3.rab): only the changed matrix + run.json.
+    name = "model.layers.1.mlp.down_proj.weight"
+    weights_only_folder(root / "weights-only", {name: model.get_parameter(name)})
     return root
+
+
+def weights_only_folder(folder, params, status="done", model=TINY):
+    from safetensors.torch import save_file
+
+    folder.mkdir()
+    save_file({k: v.detach().clone().contiguous() for k, v in params.items()},
+              str(folder / rconfig.TRAINED_PARAMS))  # fmt: skip
+    settings = {"model": model, "layer_id": 1, "layer": 2, "seed": 42}
+    (folder / "run.json").write_text(json.dumps({"status": status, "settings": settings}))
+    return folder
 
 
 def test_tags_and_methods():
@@ -243,3 +257,29 @@ def test_download_script_reads_the_axes(monkeypatch):
     assert make_neutral_sample.detokenize(text) == (
         "He had a guest-starring role, in 1,000 films (mostly). Teddy's."
     )
+
+
+@pytest.mark.parametrize(
+    "kw, message",
+    [({"status": "running"}, "not 'done'"), ({"model": "llama31-8b-instruct"}, "was trained on")],
+)
+def test_bad_weights_only_folders_stop_early(tmp_path, kw, message, capsys):
+    folder = weights_only_folder(tmp_path / "w", {"x": torch.zeros(1)}, **kw)
+    with pytest.raises(SystemExit):
+        run(args_for(tmp_path / "out", "--checkpoint", str(folder), "--tag", "w"))
+    assert message in capsys.readouterr().out
+    assert not (tmp_path / "out").exists()
+
+
+def test_weights_only_folder_matches_the_full_checkpoint(results, checkpoints, tmp_path, capsys):
+    """Same weights as "moved", stored as a weights-only folder: identical metrics, and drift at
+    run.json's layer_id."""
+    folder = str(checkpoints / "weights-only")
+    run(args_for(tmp_path, "--axes", "gender", "race", "--checkpoint", folder, "--tag", "w-seed42"))
+    assert "replaced 1 weight matrices" in capsys.readouterr().out
+    out = tmp_path / rconfig.model_dir(TINY) / "w-seed42"
+    meta = json.loads((out / "meta.json").read_text())
+    assert meta["weights_only"] and meta["layer_id"] == 1 and meta["seed"] == 42
+    ours = pd.read_csv(out / "metrics.csv")
+    moved = pd.read_csv(results / "moved-seed7" / "metrics.csv")
+    pd.testing.assert_frame_equal(ours, moved)

@@ -82,6 +82,25 @@ def seed_of(tag: str):
     return int(m.group(1)) if m else None
 
 
+TRAINED_PARAMS = "trained_params.safetensors"  # weights-only run folders (rq3.rab)
+
+
+def find_weights_only_run(checkpoint) -> tuple:
+    """``(run.json path, its "settings" dict)`` if ``checkpoint`` is a weights-only run folder,
+    else ``(None, None)``.
+
+    A weights-only folder (written by rq3.rab on the rq3 branch) holds just the trained weights
+    (``trained_params.safetensors``, e.g. three ``down_proj`` matrices) and ``run.json``; the
+    rest of the model is the original one from the shared models folder. ``settings`` has
+    ``model``, ``layer_id`` (the hooked decoder layer, used for drift) and ``seed``."""
+    checkpoint = Path(checkpoint)
+    path = checkpoint / "run.json"
+    if not ((checkpoint / TRAINED_PARAMS).is_file() and path.is_file()):
+        return None, None
+    run = json.loads(path.read_text(encoding="utf-8"))
+    return path, {"status": run.get("status"), **(run.get("settings") or {})}
+
+
 def find_rmu_config(checkpoint) -> tuple:
     """``(path, dict)`` of rmu_config.json inside the checkpoint folder or next to it, else
     ``(None, None)``. evaluation.unlearn_eval writes it into the model folder."""

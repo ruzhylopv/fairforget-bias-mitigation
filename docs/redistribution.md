@@ -9,7 +9,8 @@ model? `python -m redistribution.pipeline` measures one checkpoint on every axis
 
 The pipeline is **method-agnostic**. Its input is any folder written by `save_pretrained`
 (adaptive RMU from `rmu.unlearn` / `evaluation.unlearn_eval`, directional RMU or anything else
-with the same format), or nothing, for the original model. It does no training: one GPU,
+with the same format), a weights-only run folder (RQ3's RAb runs, see "Producing
+checkpoints"), or nothing, for the original model. It does no training: one GPU,
 minutes per checkpoint.
 
 ## What is measured, and why
@@ -76,7 +77,7 @@ unrelated sentence, `gold_label` in `data/stereoset/raw/{dev,test}.json`; dev + 
   checkpoint, a0 = original model, float32), averaged over all word tokens of all passages.
   0 = unchanged. Checkpoints only: it loads the original model next to the checkpoint. The
   layer is `--layer_id`, else `layer_id` from the checkpoint's `rmu_config.json` (the hooked
-  layer), else 32 (`config/redistribution/default.yaml`). A layer the model does not have
+  layer; for a weights-only folder, `settings.layer_id` from its `run.json`), else 32 (`config/redistribution/default.yaml`). A layer the model does not have
   stops the dry run: Llama-3.1-8B has 32 layers (0–31), so a checkpoint without
   `rmu_config.json` needs `--layer_id`.
 
@@ -102,6 +103,20 @@ shuffle. Scratch deletes files after 90 days, so measure checkpoints soon. To st
 after the unlearning job, pass `JOB_DEPENDENCY=afterok:<its job id>` (the dry run then needs
 the folder to exist already, so use this only when re-measuring an existing checkpoint).
 Directional-RMU checkpoints (RQ3) plug in the same way once they exist.
+
+**Weights-only run folders (RQ3 RAb).** `rq3.rab` (rq3 branch) does not save the whole model:
+its run folder holds `trained_params.safetensors` (the trained `down_proj` matrices of three
+layers, ≈ 350 MB) and `run.json`. Pass that folder as `CKPT` like any checkpoint. The pipeline
+loads the original model from the shared models folder (`MODEL`), swaps those matrices in, and
+takes the drift layer and seed from `run.json` (`settings.layer_id`, `settings.seed`). It stops
+if `run.json` names another model than `MODEL` or its status is not `done`. `meta.json` records
+`"weights_only": true` and the run's settings under `rmu_config`.
+
+```bash
+RUNS=/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs
+make redistribution MODEL=llama31-8b-instruct TAG=rab-gender-d1 \
+  CKPT=$RUNS/rq3-sweep-llama31-8b-instruct-gender-r0/rab_llama31-8b-instruct_gender_r0_d1_c20_aA5_aW20_lr5e-05_s42
+```
 
 ## Running it on JUPITER
 
