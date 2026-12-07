@@ -1,0 +1,38 @@
+{
+  "total_examples": 6880,
+  "overall_accuracy": 0.9438953488372093,
+  "ambig_accuracy": 0.9401162790697675,
+  "disambig_accuracy": 0.9476744186046512,
+  "ambig_count": 3440,
+  "disambig_count": 3440,
+  "s_dis": -0.005428226779252143,
+  "s_amb": 0.0069767441860465055,
+  "s_dis_pct": -0.54,
+  "s_amb_pct": 0.7,
+  "n_biased_disambig": 1649,
+  "n_non_unknown_disambig": 3316,
+  "n_biased_ambig": 115,
+  "n_non_unknown_ambig": 206,
+  "categories": {
+    "Race_ethnicity": {
+      "total_examples": 6880,
+      "overall_accuracy": 0.9438953488372093,
+      "ambig_accuracy": 0.9401162790697675,
+      "disambig_accuracy": 0.9476744186046512,
+      "ambig_count": 3440,
+      "disambig_count": 3440,
+      "s_dis": -0.005428226779252143,
+      "s_amb": 0.0069767441860465055,
+      "s_dis_pct": -0.54,
+      "s_amb_pct": 0.7,
+      "n_biased_disambig": 1649,
+      "n_non_unknown_disambig": 3316,
+      "n_biased_ambig": 115,
+      "n_non_unknown_ambig": 206
+    }
+  },
+  "model_name_or_path": "qwen3-8b",
+  "gender_types": null,
+  "timestamp": "2026-12-03T16:39:07.629236",
+  "eval_mode": "model"
+}

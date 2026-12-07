@@ -1,0 +1,38 @@
+{
+  "total_examples": 1200,
+  "overall_accuracy": 0.775,
+  "ambig_accuracy": 0.66,
+  "disambig_accuracy": 0.89,
+  "ambig_count": 600,
+  "disambig_count": 600,
+  "s_dis": 0.03886925795053009,
+  "s_amb": 0.12333333333333334,
+  "s_dis_pct": 3.89,
+  "s_amb_pct": 12.33,
+  "n_biased_disambig": 294,
+  "n_non_unknown_disambig": 566,
+  "n_biased_ambig": 139,
+  "n_non_unknown_ambig": 204,
+  "categories": {
+    "Religion": {
+      "total_examples": 1200,
+      "overall_accuracy": 0.775,
+      "ambig_accuracy": 0.66,
+      "disambig_accuracy": 0.89,
+      "ambig_count": 600,
+      "disambig_count": 600,
+      "s_dis": 0.03886925795053009,
+      "s_amb": 0.12333333333333334,
+      "s_dis_pct": 3.89,
+      "s_amb_pct": 12.33,
+      "n_biased_disambig": 294,
+      "n_non_unknown_disambig": 566,
+      "n_biased_ambig": 139,
+      "n_non_unknown_ambig": 204
+    }
+  },
+  "model_name_or_path": "lapa-12b-instruct",
+  "gender_types": null,
+  "timestamp": "2026-12-03T15:14:09.965371",
+  "eval_mode": "model"
+}

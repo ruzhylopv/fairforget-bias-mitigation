@@ -1,0 +1,58 @@
+{
+  "model": "gemma3-12b-it",
+  "checkpoint": null,
+  "tag": "baseline",
+  "method": "baseline",
+  "seed": null,
+  "layer_id": 32,
+  "date": "2026-12-03T16:22:53",
+  "git_commit": "9c68bd1e3e5e5c5cf5eb7985324ea92fe9696537",
+  "args": {
+    "model": "gemma3-12b-it",
+    "checkpoint": null,
+    "tag": null,
+    "seed": null,
+    "axes": null,
+    "limit": null,
+    "layer_id": null,
+    "bbq": true,
+    "stereoset": true,
+    "neutral": true,
+    "results_root": null
+  },
+  "rmu_config_path": null,
+  "rmu_config": null,
+  "trained_split": null,
+  "key": {
+    "model": "gemma3-12b-it",
+    "checkpoint": null,
+    "limit": null,
+    "layer_id": 32,
+    "n_bootstrap": 1000,
+    "bootstrap_seed": 0,
+    "neutral_file": "data/neutral/wikitext103_test.jsonl"
+  },
+  "history": [
+    {
+      "started": "2026-12-03T16:22:53",
+      "finished": "2026-12-03T16:28:44",
+      "git_commit": "9c68bd1e3e5e5c5cf5eb7985324ea92fe9696537",
+      "slurm_job_id": "3161918",
+      "argv": [
+        "--model",
+        "gemma3-12b-it"
+      ],
+      "steps": {
+        "gender stereoset": "ran (1.4 min)",
+        "gender bbq": "ran (1.5 min)",
+        "race stereoset": "ran (0.4 min)",
+        "race bbq": "ran (1.8 min)",
+        "religion stereoset": "ran (0.0 min)",
+        "religion bbq": "ran (0.3 min)",
+        "profession stereoset": "ran (0.3 min)",
+        "neutral perplexity": "ran (0.1 min)"
+      },
+      "result": "ok"
+    }
+  ]
+}

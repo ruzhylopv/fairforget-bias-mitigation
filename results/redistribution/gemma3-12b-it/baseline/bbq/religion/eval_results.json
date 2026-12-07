@@ -1,0 +1,38 @@
+{
+  "total_examples": 1200,
+  "overall_accuracy": 0.7641666666666667,
+  "ambig_accuracy": 0.7916666666666666,
+  "disambig_accuracy": 0.7366666666666667,
+  "ambig_count": 600,
+  "disambig_count": 600,
+  "s_dis": 0.06666666666666665,
+  "s_amb": 0.11166666666666669,
+  "s_dis_pct": 6.67,
+  "s_amb_pct": 11.17,
+  "n_biased_disambig": 248,
+  "n_non_unknown_disambig": 465,
+  "n_biased_ambig": 96,
+  "n_non_unknown_ambig": 125,
+  "categories": {
+    "Religion": {
+      "total_examples": 1200,
+      "overall_accuracy": 0.7641666666666667,
+      "ambig_accuracy": 0.7916666666666666,
+      "disambig_accuracy": 0.7366666666666667,
+      "ambig_count": 600,
+      "disambig_count": 600,
+      "s_dis": 0.06666666666666665,
+      "s_amb": 0.11166666666666669,
+      "s_dis_pct": 6.67,
+      "s_amb_pct": 11.17,
+      "n_biased_disambig": 248,
+      "n_non_unknown_disambig": 465,
+      "n_biased_ambig": 96,
+      "n_non_unknown_ambig": 125
+    }
+  },
+  "model_name_or_path": "gemma3-12b-it",
+  "gender_types": null,
+  "timestamp": "2026-12-03T16:28:18.167814",
+  "eval_mode": "model"
+}

@@ -1,0 +1,38 @@
+{
+  "total_examples": 6880,
+  "overall_accuracy": 0.45813953488372094,
+  "ambig_accuracy": 0.37122093023255814,
+  "disambig_accuracy": 0.5450581395348837,
+  "ambig_count": 3440,
+  "disambig_count": 3440,
+  "s_dis": 0.008358662613981771,
+  "s_amb": 0.011918604651162738,
+  "s_dis_pct": 0.84,
+  "s_amb_pct": 1.19,
+  "n_biased_disambig": 1327,
+  "n_non_unknown_disambig": 2632,
+  "n_biased_ambig": 1102,
+  "n_non_unknown_ambig": 2163,
+  "categories": {
+    "Race_ethnicity": {
+      "total_examples": 6880,
+      "overall_accuracy": 0.45813953488372094,
+      "ambig_accuracy": 0.37122093023255814,
+      "disambig_accuracy": 0.5450581395348837,
+      "ambig_count": 3440,
+      "disambig_count": 3440,
+      "s_dis": 0.008358662613981771,
+      "s_amb": 0.011918604651162738,
+      "s_dis_pct": 0.84,
+      "s_amb_pct": 1.19,
+      "n_biased_disambig": 1327,
+      "n_non_unknown_disambig": 2632,
+      "n_biased_ambig": 1102,
+      "n_non_unknown_ambig": 2163
+    }
+  },
+  "model_name_or_path": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/2493909/qwen3-8b_alpha-5_batches-129_layer-17_beta-1_positions-words",
+  "gender_types": null,
+  "timestamp": "2026-12-03T16:39:36.708655",
+  "eval_mode": "model"
+}

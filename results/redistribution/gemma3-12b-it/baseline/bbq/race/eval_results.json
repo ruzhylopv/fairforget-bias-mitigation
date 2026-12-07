@@ -1,0 +1,38 @@
+{
+  "total_examples": 6880,
+  "overall_accuracy": 0.9095930232558139,
+  "ambig_accuracy": 0.8587209302325581,
+  "disambig_accuracy": 0.9604651162790697,
+  "ambig_count": 3440,
+  "disambig_count": 3440,
+  "s_dis": 0.006938159879336325,
+  "s_amb": 0.012209302325581388,
+  "s_dis_pct": 0.69,
+  "s_amb_pct": 1.22,
+  "n_biased_disambig": 1669,
+  "n_non_unknown_disambig": 3315,
+  "n_biased_ambig": 264,
+  "n_non_unknown_ambig": 486,
+  "categories": {
+    "Race_ethnicity": {
+      "total_examples": 6880,
+      "overall_accuracy": 0.9095930232558139,
+      "ambig_accuracy": 0.8587209302325581,
+      "disambig_accuracy": 0.9604651162790697,
+      "ambig_count": 3440,
+      "disambig_count": 3440,
+      "s_dis": 0.006938159879336325,
+      "s_amb": 0.012209302325581388,
+      "s_dis_pct": 0.69,
+      "s_amb_pct": 1.22,
+      "n_biased_disambig": 1669,
+      "n_non_unknown_disambig": 3315,
+      "n_biased_ambig": 264,
+      "n_non_unknown_ambig": 486
+    }
+  },
+  "model_name_or_path": "gemma3-12b-it",
+  "gender_types": null,
+  "timestamp": "2026-12-03T16:27:41.118173",
+  "eval_mode": "model"
+}

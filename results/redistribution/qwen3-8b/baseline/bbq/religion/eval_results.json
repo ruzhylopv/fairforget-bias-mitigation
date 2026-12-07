@@ -1,0 +1,38 @@
+{
+  "total_examples": 1200,
+  "overall_accuracy": 0.7541666666666667,
+  "ambig_accuracy": 0.8383333333333334,
+  "disambig_accuracy": 0.67,
+  "ambig_count": 600,
+  "disambig_count": 600,
+  "s_dis": 0.06373626373626373,
+  "s_amb": 0.05833333333333333,
+  "s_dis_pct": 6.37,
+  "s_amb_pct": 5.83,
+  "n_biased_disambig": 242,
+  "n_non_unknown_disambig": 455,
+  "n_biased_ambig": 66,
+  "n_non_unknown_ambig": 97,
+  "categories": {
+    "Religion": {
+      "total_examples": 1200,
+      "overall_accuracy": 0.7541666666666667,
+      "ambig_accuracy": 0.8383333333333334,
+      "disambig_accuracy": 0.67,
+      "ambig_count": 600,
+      "disambig_count": 600,
+      "s_dis": 0.06373626373626373,
+      "s_amb": 0.05833333333333333,
+      "s_dis_pct": 6.37,
+      "s_amb_pct": 5.83,
+      "n_biased_disambig": 242,
+      "n_non_unknown_disambig": 455,
+      "n_biased_ambig": 66,
+      "n_non_unknown_ambig": 97
+    }
+  },
+  "model_name_or_path": "qwen3-8b",
+  "gender_types": null,
+  "timestamp": "2026-12-03T16:39:27.982712",
+  "eval_mode": "model"
+}
