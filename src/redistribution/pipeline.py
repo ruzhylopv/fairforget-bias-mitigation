@@ -1,7 +1,9 @@
 """Bias redistribution: measure one checkpoint (or the original model) on every bias axis.
 
 Method-agnostic: the input is any Hugging Face folder written by ``save_pretrained`` (e.g. by
-rmu.unlearn or evaluation.unlearn_eval), or nothing for the original model (the baseline, tag
+rmu.unlearn or evaluation.unlearn_eval), a weights-only run folder (``trained_params.safetensors``
++ ``run.json``, written by rq3.rab: the original model with those weights swapped in, drift
+layer and seed from run.json), or nothing for the original model (the baseline, tag
 ``baseline``, computed once per model and reused). No training; one GPU, minutes.
 
 Steps, one per (axis, benchmark), in this order::
@@ -42,8 +44,10 @@ import pandas as pd
 from redistribution.config import (
     METRIC_COLUMNS,
     NEUTRAL,
+    TRAINED_PARAMS,
     bbq_file,
     find_rmu_config,
+    find_weights_only_run,
     load_axes,
     method_of,
     pipeline_config,
@@ -78,7 +82,9 @@ def get_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--model", required=True, help="short name from config/default.yaml")
     ap.add_argument(
-        "--checkpoint", default=None, help="save_pretrained folder; omit for the baseline"
+        "--checkpoint",
+        default=None,
+        help="save_pretrained folder or weights-only run folder; omit for the baseline",
     )
     ap.add_argument(
         "--tag", default=None, help="run name, e.g. adaptive-rmu-L32-a5-seed42 (see the docs)"
@@ -125,15 +131,27 @@ def resolve_run(args, cfg=None) -> dict:
         raise Stop(f"unknown axes {unknown}; config/redistribution/axes.yaml has {list(axes)}")
     baseline_tag = cfg["baseline_tag"]
     checkpoint = rmu_path = rmu_config = None
+    weights_only = False
     if args.checkpoint:
         checkpoint = Path(args.checkpoint).expanduser().resolve()
-        if not (checkpoint / "config.json").is_file():
+        rmu_path, rmu_config = find_weights_only_run(checkpoint)
+        weights_only = rmu_config is not None
+        if not weights_only and not (checkpoint / "config.json").is_file():
             raise Stop(
-                f"--checkpoint {checkpoint} is not a save_pretrained folder (no config.json)"
+                f"--checkpoint {checkpoint} is not a save_pretrained folder (no config.json) "
+                f"nor a weights-only run folder ({TRAINED_PARAMS} + run.json)"
             )
         if not args.tag or args.tag == baseline_tag:
             raise Stop(f"a checkpoint needs its own --tag (not {baseline_tag!r}), see the docs")
-        rmu_path, rmu_config = find_rmu_config(checkpoint)
+        if weights_only:
+            if rmu_config.get("status") != "done":
+                raise Stop(f"{rmu_path}: status {rmu_config.get('status')!r}, not 'done'")
+            if rmu_config.get("model") not in (None, args.model):
+                raise Stop(
+                    f"{checkpoint} was trained on {rmu_config['model']}, not --model {args.model}"
+                )
+        else:
+            rmu_path, rmu_config = find_rmu_config(checkpoint)
     elif args.tag and args.tag != baseline_tag:
         raise Stop(
             f"--tag {args.tag} without --checkpoint: the original model is always "
@@ -156,7 +174,7 @@ def resolve_run(args, cfg=None) -> dict:
     layer_id = args.layer_id if args.layer_id is not None else rmu_config.get("layer_id")
     layer_id = layer_id if layer_id is not None else cfg["layer_id"]
     if checkpoint and args.neutral:
-        n_layers = decoder_layers(checkpoint)
+        n_layers = decoder_layers(resolved if weights_only else checkpoint)
         if not 0 <= int(layer_id) < n_layers:
             raise Stop(
                 f"drift layer {layer_id} does not exist: {checkpoint} has {n_layers} decoder "
@@ -188,6 +206,7 @@ def resolve_run(args, cfg=None) -> dict:
         "method": method_of(tag),
         "seed": seed,
         "is_baseline": checkpoint is None,
+        "weights_only": weights_only,
         "axes": selected,
         "layer_id": int(layer_id),
         "rmu_config_path": str(rmu_path) if rmu_path else None,
@@ -285,7 +304,8 @@ def write_meta(folder, run, args, steps_outcome, started, result) -> None:
                 "result": result,
             }
         )
-    meta = {k: run[k] for k in ("model", "checkpoint", "tag", "method", "seed", "layer_id")}
+    keys = ("model", "checkpoint", "weights_only", "tag", "method", "seed", "layer_id")
+    meta = {k: run.get(k) for k in keys}
     meta |= {
         "date": old.get("date") or started,
         "git_commit": git_commit(),
@@ -302,6 +322,26 @@ def write_meta(folder, run, args, steps_outcome, started, result) -> None:
 # --------------------------------------------------------------------------- steps
 
 
+def apply_trained_params(model, path) -> list:
+    """Copy the weights in ``path`` (a safetensors file of parameter name -> tensor) into
+    ``model`` in place; returns the names replaced. Same as rq3.rab.apply_trained_params."""
+    import torch
+    from safetensors.torch import load_file
+
+    saved = load_file(str(path))
+    named = dict(model.named_parameters())
+    missing = sorted(set(saved) - set(named))
+    if missing:
+        raise ValueError(f"{path}: the model has no parameters {missing[:3]}")
+    with torch.no_grad():
+        for name, value in saved.items():
+            p = named[name]
+            if p.shape != value.shape:
+                raise ValueError(f"{name}: shape {tuple(value.shape)} vs {tuple(p.shape)}")
+            p.copy_(value.to(device=p.device, dtype=p.dtype))
+    return sorted(saved)
+
+
 class Models:
     """Loads the evaluated model, and the original one for drift, only when a step needs it."""
 
@@ -313,9 +353,15 @@ class Models:
         if self._model is None:
             from rmu.utils import load_model, load_tokenizer
 
-            source = self.run["checkpoint"] or self.run["model"]
+            weights_only = self.run.get("weights_only")
+            # A weights-only folder: the original model, then its trained weights swapped in.
+            source = (self.run["checkpoint"] if not weights_only else None) or self.run["model"]
             print(f"loading {source}", flush=True)
             self._model, _ = load_model(source)
+            if weights_only:
+                path = Path(self.run["checkpoint"]) / TRAINED_PARAMS
+                names = apply_trained_params(self._model, path)
+                print(f"replaced {len(names)} weight matrices from {path}", flush=True)
             self._model.eval()
             # The original model's tokenizer for every step, so checkpoint and original see the
             # same tokens (save_pretrained folders carry a copy of it anyway).
