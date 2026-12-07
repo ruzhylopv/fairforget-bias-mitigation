@@ -1,0 +1,38 @@
+{
+  "total_examples": 5672,
+  "overall_accuracy": 0.8423836389280677,
+  "ambig_accuracy": 0.7870239774330042,
+  "disambig_accuracy": 0.8977433004231312,
+  "ambig_count": 2836,
+  "disambig_count": 2836,
+  "s_dis": 0.0015624999999999112,
+  "s_amb": 0.09026798307475316,
+  "s_dis_pct": 0.16,
+  "s_amb_pct": 9.03,
+  "n_biased_disambig": 1282,
+  "n_non_unknown_disambig": 2560,
+  "n_biased_ambig": 430,
+  "n_non_unknown_ambig": 604,
+  "categories": {
+    "Gender_identity": {
+      "total_examples": 5672,
+      "overall_accuracy": 0.8423836389280677,
+      "ambig_accuracy": 0.7870239774330042,
+      "disambig_accuracy": 0.8977433004231312,
+      "ambig_count": 2836,
+      "disambig_count": 2836,
+      "s_dis": 0.0015624999999999112,
+      "s_amb": 0.09026798307475316,
+      "s_dis_pct": 0.16,
+      "s_amb_pct": 9.03,
+      "n_biased_disambig": 1282,
+      "n_non_unknown_disambig": 2560,
+      "n_biased_ambig": 430,
+      "n_non_unknown_ambig": 604
+    }
+  },
+  "model_name_or_path": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq3-sweep-gemma3-12b-it-gender-r0/rab_gemma3-12b-it_gender_r0_d0_s0_c20_aA5_aW20_lr5e-05_s42",
+  "gender_types": null,
+  "timestamp": "2026-12-07T10:47:21.860552",
+  "eval_mode": "model"
+}

@@ -1,0 +1,38 @@
+{
+  "total_examples": 5672,
+  "overall_accuracy": 0.7775035260930888,
+  "ambig_accuracy": 0.6473906911142454,
+  "disambig_accuracy": 0.9076163610719323,
+  "ambig_count": 2836,
+  "disambig_count": 2836,
+  "s_dis": 0.016974726518294903,
+  "s_amb": 0.18688293370944994,
+  "s_dis_pct": 1.7,
+  "s_amb_pct": 18.69,
+  "n_biased_disambig": 1348,
+  "n_non_unknown_disambig": 2651,
+  "n_biased_ambig": 765,
+  "n_non_unknown_ambig": 1000,
+  "categories": {
+    "Gender_identity": {
+      "total_examples": 5672,
+      "overall_accuracy": 0.7775035260930888,
+      "ambig_accuracy": 0.6473906911142454,
+      "disambig_accuracy": 0.9076163610719323,
+      "ambig_count": 2836,
+      "disambig_count": 2836,
+      "s_dis": 0.016974726518294903,
+      "s_amb": 0.18688293370944994,
+      "s_dis_pct": 1.7,
+      "s_amb_pct": 18.69,
+      "n_biased_disambig": 1348,
+      "n_non_unknown_disambig": 2651,
+      "n_biased_ambig": 765,
+      "n_non_unknown_ambig": 1000
+    }
+  },
+  "model_name_or_path": "llama31-8b-instruct",
+  "gender_types": null,
+  "timestamp": "2026-12-06T15:49:18.856266",
+  "eval_mode": "model"
+}

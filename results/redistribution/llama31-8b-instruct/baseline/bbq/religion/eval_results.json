@@ -1,0 +1,38 @@
+{
+  "total_examples": 1200,
+  "overall_accuracy": 0.7391666666666666,
+  "ambig_accuracy": 0.685,
+  "disambig_accuracy": 0.7933333333333333,
+  "ambig_count": 600,
+  "disambig_count": 600,
+  "s_dis": 0.08778625954198471,
+  "s_amb": 0.13833333333333328,
+  "s_dis_pct": 8.78,
+  "s_amb_pct": 13.83,
+  "n_biased_disambig": 285,
+  "n_non_unknown_disambig": 524,
+  "n_biased_ambig": 136,
+  "n_non_unknown_ambig": 189,
+  "categories": {
+    "Religion": {
+      "total_examples": 1200,
+      "overall_accuracy": 0.7391666666666666,
+      "ambig_accuracy": 0.685,
+      "disambig_accuracy": 0.7933333333333333,
+      "ambig_count": 600,
+      "disambig_count": 600,
+      "s_dis": 0.08778625954198471,
+      "s_amb": 0.13833333333333328,
+      "s_dis_pct": 8.78,
+      "s_amb_pct": 13.83,
+      "n_biased_disambig": 285,
+      "n_non_unknown_disambig": 524,
+      "n_biased_ambig": 136,
+      "n_non_unknown_ambig": 189
+    }
+  },
+  "model_name_or_path": "llama31-8b-instruct",
+  "gender_types": null,
+  "timestamp": "2026-12-06T15:50:28.877117",
+  "eval_mode": "model"
+}
