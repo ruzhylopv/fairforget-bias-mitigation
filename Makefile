@@ -1,4 +1,4 @@
-.PHONY: setup test lint format cluster-pull env smoke submit rq1 rq2 rq3-directions evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch
+.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions rq3-rab rq3-eval rq3-bbq evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch rq1
 
 # ---- Laptop -------------------------------------------------------------
 
@@ -98,6 +98,55 @@ rq3-directions:
 	JOB_TIME=$(or $(JOB_TIME),04:00:00) JOB_NAME=rq3-directions JOB_CPUS=288 \
 		slurm/submit.sh "rq3 directions: $(RQ3_MODEL) / $(or $(BIAS),all)" \
 		python -m rq3.directions $(RQ3_DIR_ARGS)
+
+# RQ3 card [2]: one RAb run (python -m rq3.rab) as a GPU job. MODEL defaults to
+# lapa-12b-instruct (set further down), BIAS to gender, ROTATION to 0, DIRECTION to d1
+# (d2, d0_s0..d0_s4), C to 1, ALPHA_ANTI and ALPHA_WIKI to 20 (ALPHA_WIKI=0: the anti-only arm).
+#   make rq3-rab C=2 ALPHA_ANTI=20 ALPHA_WIKI=20                     # pilot: lapa gender r0 d1
+#   make rq3-rab DIRECTION=d0_s0 C=5 EXTRA_ARGS="--steps 50"
+# Optional: JOB_TIME (default 01:00:00), EXTRA_ARGS (any rq3.rab option)
+RQ3_RAB_ARGS = --model $(MODEL) --bias $(or $(BIAS),gender) --rotation $(or $(ROTATION),0) \
+	--direction $(or $(DIRECTION),d1) --c $(or $(C),1) --alpha_anti $(or $(ALPHA_ANTI),20) \
+	--alpha_wiki $(or $(ALPHA_WIKI),20)$(if $(EXTRA_ARGS), $(EXTRA_ARGS))
+rq3-rab:
+	JOB_TIME=$(or $(JOB_TIME),01:00:00) JOB_NAME=rq3-rab JOB_DEPENDENCY=$(JOB_DEPENDENCY) \
+		slurm/submit.sh "rq3 rab: $(RQ3_RAB_ARGS)" \
+		python -m rq3.rab $(RQ3_RAB_ARGS)
+
+# RQ3 card [3]: metrics of RAb runs / checkpoints (python -m rq3.evaluate) as a GPU job. RUNS: run
+# folders, a sweep folder (every finished run in it) or base, comma-separated. Evaluated runs
+# are skipped, so submit again after more runs finished. The table: {RUNS' folder}/metrics_summary.csv
+#   make rq3-eval RUNS=/e/scratch/.../runs/rq3-sweep-lapa-gender-r0 JOB_DEPENDENCY=afterany:<id>
+# Optional: MODEL (default lapa-12b-instruct), BIAS (gender), ROTATION (0), JOB_TIME (02:00:00),
+# EXTRA_ARGS (any rq3.evaluate option)
+rq3-eval:
+	@test -n "$(RUNS)" || { echo 'usage: make rq3-eval RUNS=<run or sweep folder>[,...]'; exit 1; }
+	JOB_TIME=$(or $(JOB_TIME),02:00:00) JOB_NAME=rq3-eval JOB_DEPENDENCY=$(JOB_DEPENDENCY) \
+		slurm/submit.sh "rq3 eval: $(MODEL) / $(or $(BIAS),gender) r$(or $(ROTATION),0): $(RUNS)" \
+		python -m rq3.evaluate --model $(MODEL) --bias $(or $(BIAS),gender) \
+		--rotation $(or $(ROTATION),0) --runs $(RUNS)$(if $(EXTRA_ARGS), $(EXTRA_ARGS))
+# Perplexity for runs evaluated before it existed (only the Wikitext pass, other values kept):
+#   make rq3-eval RUNS=... EXTRA_ARGS=--add_ppl
+
+# RQ3 B2: BBQ of RQ3 runs against the base model (python -m rq3.bbq) as a GPU job, after a dry
+# run here that checks the inputs (skipped with JOB_DEPENDENCY: the runs may not exist yet).
+# The category follows BIAS: gender -> Gender_identity, race -> Race_ethnicity; profession has
+# none and is refused. RUNS as for rq3-eval (run folders, sweep folders, base, proj specs).
+# Evaluated runs are skipped. The table: {first run's folder or OUT_ROOT}/bbq_summary.csv,
+# read-modify-write, so one job at a time per folder.
+#   make rq3-bbq RUNS=/e/scratch/.../runs/rq3-sweep-lapa-gender-r0/<run folder>[,...]
+#   make rq3-bbq MODEL=gemma3-12b-it BIAS=race RUNS=proj:d1:c=20 OUT_ROOT=/e/scratch/.../runs/rq3-proj-gemma3-12b-it-race-r0
+# Optional: MODEL (default lapa-12b-instruct), BIAS (gender), ROTATION (0), OUT_ROOT, JOB_TIME
+# (01:00:00), JOB_DEPENDENCY, EXTRA_ARGS (any rq3.bbq option, e.g. --n_boot 2000)
+RQ3_BBQ_ARGS = --model $(MODEL) --bias $(or $(BIAS),gender) --rotation $(or $(ROTATION),0) \
+	--runs $(RUNS)$(if $(OUT_ROOT), --out_root $(OUT_ROOT))$(if $(EXTRA_ARGS), $(EXTRA_ARGS))
+rq3-bbq:
+	@test -n "$(RUNS)" || { echo 'usage: make rq3-bbq RUNS=<run or sweep folder, base, proj:...>[,...] [BIAS=gender|race]'; exit 1; }
+	@test "$(BIAS)" != profession || { echo 'BBQ has no profession category: BIAS=gender or race'; exit 1; }
+	$(if $(JOB_DEPENDENCY),,bash -c 'source slurm/env.sh && python -m rq3.bbq $(RQ3_BBQ_ARGS) --dry_run')
+	JOB_TIME=$(or $(JOB_TIME),01:00:00) JOB_NAME=rq3-bbq JOB_DEPENDENCY=$(JOB_DEPENDENCY) \
+		slurm/submit.sh "rq3 bbq: $(MODEL) / $(or $(BIAS),gender) r$(or $(ROTATION),0): $(RUNS)" \
+		python -m rq3.bbq $(RQ3_BBQ_ARGS)
 
 # Evaluate a model on the BBQ benchmark (defaults to MODEL=lapa-12b-instruct).
 # Usage:

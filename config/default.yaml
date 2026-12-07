@@ -39,6 +39,11 @@ data:
   bbq_files:
     - data/bbq/raw/Gender_identity.jsonl
   bbq_metadata: data/bbq/raw/additional_metadata.csv
+  # wikitext-2-raw-v1 as gzipped JSONL (data/wikitext/README.md): RQ3's retain term (train)
+  # and drift on neutral text (test).
+  wikitext_files:
+    train: data/wikitext/raw/train.jsonl.gz
+    test: data/wikitext/raw/test.jsonl.gz
   # RQ1 Wikitext drift: WikiText-2 raw test split, one paragraph per line
   # (scripts/fetch_wikitext.py); the first wikitext_max_paragraphs are measured.
   wikitext_test: data/wikitext/wikitext-2-raw-v1-test.txt
