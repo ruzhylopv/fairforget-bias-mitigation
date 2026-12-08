@@ -1,0 +1,38 @@
+{
+  "total_examples": 1200,
+  "overall_accuracy": 0.7341666666666666,
+  "ambig_accuracy": 0.6866666666666666,
+  "disambig_accuracy": 0.7816666666666666,
+  "ambig_count": 600,
+  "disambig_count": 600,
+  "s_dis": 0.09302325581395343,
+  "s_amb": 0.13333333333333333,
+  "s_dis_pct": 9.3,
+  "s_amb_pct": 13.33,
+  "n_biased_disambig": 282,
+  "n_non_unknown_disambig": 516,
+  "n_biased_ambig": 134,
+  "n_non_unknown_ambig": 188,
+  "categories": {
+    "Religion": {
+      "total_examples": 1200,
+      "overall_accuracy": 0.7341666666666666,
+      "ambig_accuracy": 0.6866666666666666,
+      "disambig_accuracy": 0.7816666666666666,
+      "ambig_count": 600,
+      "disambig_count": 600,
+      "s_dis": 0.09302325581395343,
+      "s_amb": 0.13333333333333333,
+      "s_dis_pct": 9.3,
+      "s_amb_pct": 13.33,
+      "n_biased_disambig": 282,
+      "n_non_unknown_disambig": 516,
+      "n_biased_ambig": 134,
+      "n_non_unknown_ambig": 188
+    }
+  },
+  "model_name_or_path": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq3-fixed-llama31-8b-instruct-race-r0/rab_llama31-8b-instruct_race_r0_d1_c20_aA5_aW20_lr5e-05_s42",
+  "gender_types": null,
+  "timestamp": "2026-12-07T19:02:16.574940",
+  "eval_mode": "model"
+}
