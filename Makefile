@@ -1,5 +1,5 @@
 .PHONY: setup test lint format cluster-pull env smoke submit rq2 evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch \
-	redistribution redistribution-report
+	redistribution redistribution-report rab-summary
 
 # ---- Laptop -------------------------------------------------------------
 
@@ -91,6 +91,13 @@ redistribution:
 #   make redistribution-report MODELS="qwen3-8b"
 redistribution-report:
 	uv run python -m redistribution.report$(if $(MODELS), --model $(MODELS))
+
+# RQ3 RAb summary: one heatmap (random vs original, d1 vs original, d1 vs random) and one damage
+# table per trained axis, for every model with baseline + rab-<axis>-d1 + rab-<axis>-random
+# in results/redistribution/ (laptop). Writes results/redistribution/rab_summary/.
+#   make rab-summary
+rab-summary:
+	uv run python scripts/make_rab_summary.py
 
 # Evaluate a model on the BBQ benchmark (defaults to MODEL=lapa-12b-instruct).
 # Usage:

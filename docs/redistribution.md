@@ -202,6 +202,13 @@ Runs made with another `--limit` than the baseline are skipped with a warning. T
 CIs in `deltas.csv` are not paired: a delta whose run CI overlaps the baseline CI is not
 evidence of a change.
 
+**RQ3 RAb summary.** `make rab-summary` (`scripts/make_rab_summary.py`) needs, per model,
+`baseline`, `rab-<axis>-d1` and `rab-<axis>-random` in `results/redistribution/<model>/` (only
+their `metrics.csv`). For each trained axis it writes to `results/redistribution/rab_summary/`
+`rab_redistribution_<axis>.png` (the original model's SS and 100 · S_AMB per axis, then
+the changes: random vs original, d1 vs original, d1 vs random; no CIs) and `rab_damage_<axis>.md` / `.csv`
+(perplexity, drift, pooled BBQ accuracy and LMS for original, random and d1).
+
 ## Data
 
 Laptop only (compute nodes have no internet); the files are committed:
