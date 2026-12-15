@@ -20,6 +20,9 @@ eggs/
 lib/
 lib64/
 parts/
+# Not packaging: finished steps of redistribution runs, committed with the other results (a step
+# is skipped on resubmission only if its file in parts/ exists; docs/redistribution.md).
+!results/redistribution/**/parts/
 sdist/
 var/
 wheels/

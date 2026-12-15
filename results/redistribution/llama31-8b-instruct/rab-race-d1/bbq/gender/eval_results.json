@@ -1,0 +1,38 @@
+{
+  "total_examples": 5672,
+  "overall_accuracy": 0.7771509167842031,
+  "ambig_accuracy": 0.6558533145275035,
+  "disambig_accuracy": 0.8984485190409027,
+  "ambig_count": 2836,
+  "disambig_count": 2836,
+  "s_dis": 0.016368481157213566,
+  "s_amb": 0.17559943582510582,
+  "s_dis_pct": 1.64,
+  "s_amb_pct": 17.56,
+  "n_biased_disambig": 1335,
+  "n_non_unknown_disambig": 2627,
+  "n_biased_ambig": 737,
+  "n_non_unknown_ambig": 976,
+  "categories": {
+    "Gender_identity": {
+      "total_examples": 5672,
+      "overall_accuracy": 0.7771509167842031,
+      "ambig_accuracy": 0.6558533145275035,
+      "disambig_accuracy": 0.8984485190409027,
+      "ambig_count": 2836,
+      "disambig_count": 2836,
+      "s_dis": 0.016368481157213566,
+      "s_amb": 0.17559943582510582,
+      "s_dis_pct": 1.64,
+      "s_amb_pct": 17.56,
+      "n_biased_disambig": 1335,
+      "n_non_unknown_disambig": 2627,
+      "n_biased_ambig": 737,
+      "n_non_unknown_ambig": 976
+    }
+  },
+  "model_name_or_path": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq3-fixed-llama31-8b-instruct-race-r0/rab_llama31-8b-instruct_race_r0_d1_c20_aA5_aW20_lr5e-05_s42",
+  "gender_types": null,
+  "timestamp": "2026-12-07T19:01:06.792004",
+  "eval_mode": "model"
+}

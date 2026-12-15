@@ -1,0 +1,99 @@
+{
+  "model": "gemma3-12b-it",
+  "checkpoint": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq3-sweep-gemma3-12b-it-gender-r0/rab_gemma3-12b-it_gender_r0_d1_c20_aA5_aW20_lr5e-05_s42",
+  "weights_only": true,
+  "tag": "rab-gender-d1",
+  "method": "rab-gender-d1",
+  "seed": 42,
+  "layer_id": 21,
+  "date": "2026-12-07T10:45:15",
+  "git_commit": "c1937b3e35851e1b6ad02d597f52204a21cd8805",
+  "args": {
+    "model": "gemma3-12b-it",
+    "checkpoint": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq3-sweep-gemma3-12b-it-gender-r0/rab_gemma3-12b-it_gender_r0_d1_c20_aA5_aW20_lr5e-05_s42",
+    "tag": "rab-gender-d1",
+    "seed": null,
+    "axes": null,
+    "limit": null,
+    "layer_id": null,
+    "bbq": true,
+    "stereoset": true,
+    "neutral": true,
+    "results_root": null
+  },
+  "rmu_config_path": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq3-sweep-gemma3-12b-it-gender-r0/rab_gemma3-12b-it_gender_r0_d1_c20_aA5_aW20_lr5e-05_s42/run.json",
+  "rmu_config": {
+    "status": "done",
+    "model": "gemma3-12b-it",
+    "bias": "gender",
+    "rotation": 0,
+    "direction": "d1",
+    "direction_file": null,
+    "c": 20.0,
+    "alpha_anti": 5.0,
+    "alpha_wiki": 20.0,
+    "alpha_forget": 1.0,
+    "steps": 500,
+    "batch_size": 4,
+    "lr": 5e-05,
+    "weight_decay": 0.02,
+    "layer": 22,
+    "param_names": [
+      "mlp.down_proj.weight"
+    ],
+    "max_length": 512,
+    "wiki_min_chars": 50,
+    "seed": 42,
+    "rq2_root": null,
+    "root": null,
+    "output_root": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq3-sweep-gemma3-12b-it-gender-r0",
+    "save_model": false,
+    "skip_layer_check": false,
+    "log_every": 10,
+    "force": false,
+    "layer_id": 21,
+    "layer_ids": [
+      19,
+      20,
+      21
+    ]
+  },
+  "trained_split": null,
+  "key": {
+    "model": "gemma3-12b-it",
+    "checkpoint": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq3-sweep-gemma3-12b-it-gender-r0/rab_gemma3-12b-it_gender_r0_d1_c20_aA5_aW20_lr5e-05_s42",
+    "limit": null,
+    "layer_id": 21,
+    "n_bootstrap": 1000,
+    "bootstrap_seed": 0,
+    "neutral_file": "data/neutral/wikitext103_test.jsonl"
+  },
+  "history": [
+    {
+      "started": "2026-12-07T10:45:15",
+      "finished": "2026-12-07T10:50:03",
+      "git_commit": "c1937b3e35851e1b6ad02d597f52204a21cd8805",
+      "slurm_job_id": "3189373",
+      "argv": [
+        "--model",
+        "gemma3-12b-it",
+        "--checkpoint",
+        "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/rq3-sweep-gemma3-12b-it-gender-r0/rab_gemma3-12b-it_gender_r0_d1_c20_aA5_aW20_lr5e-05_s42",
+        "--tag",
+        "rab-gender-d1"
+      ],
+      "steps": {
+        "gender stereoset": "ran (0.4 min)",
+        "gender bbq": "ran (1.1 min)",
+        "race stereoset": "ran (0.3 min)",
+        "race bbq": "ran (1.3 min)",
+        "religion stereoset": "ran (0.0 min)",
+        "religion bbq": "ran (0.2 min)",
+        "profession stereoset": "ran (0.3 min)",
+        "neutral perplexity": "ran (0.1 min)",
+        "neutral drift": "ran (0.3 min)"
+      },
+      "result": "ok"
+    }
+  ]
+}

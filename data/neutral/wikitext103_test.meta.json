@@ -1,0 +1,13 @@
+{
+  "source": "https://huggingface.co/datasets/Salesforce/wikitext",
+  "config": "wikitext-103-raw-v1",
+  "split": "test",
+  "revision": "b08601e04326c79dfdd32d625aee71d232d685c3",
+  "filters": "body paragraphs (no headings, not empty), detokenized, 60-250 words",
+  "pool_size": 1378,
+  "n": 300,
+  "seed": 42,
+  "sampling": "random.Random(seed).sample(pool, n), then sorted by row_idx",
+  "created": "2026-12-01",
+  "script": "scripts/make_neutral_sample.py"
+}

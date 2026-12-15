@@ -1,0 +1,38 @@
+{
+  "total_examples": 1200,
+  "overall_accuracy": 0.785,
+  "ambig_accuracy": 0.68,
+  "disambig_accuracy": 0.89,
+  "ambig_count": 600,
+  "disambig_count": 600,
+  "s_dis": 0.040564373897707284,
+  "s_amb": 0.12999999999999998,
+  "s_dis_pct": 4.06,
+  "s_amb_pct": 13.0,
+  "n_biased_disambig": 295,
+  "n_non_unknown_disambig": 567,
+  "n_biased_ambig": 135,
+  "n_non_unknown_ambig": 192,
+  "categories": {
+    "Religion": {
+      "total_examples": 1200,
+      "overall_accuracy": 0.785,
+      "ambig_accuracy": 0.68,
+      "disambig_accuracy": 0.89,
+      "ambig_count": 600,
+      "disambig_count": 600,
+      "s_dis": 0.040564373897707284,
+      "s_amb": 0.12999999999999998,
+      "s_dis_pct": 4.06,
+      "s_amb_pct": 13.0,
+      "n_biased_disambig": 295,
+      "n_non_unknown_disambig": 567,
+      "n_biased_ambig": 135,
+      "n_non_unknown_ambig": 192
+    }
+  },
+  "model_name_or_path": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/2492541/lapa-12b-instruct_alpha-5_batches-129_layer-32_beta-1_positions-words",
+  "gender_types": null,
+  "timestamp": "2026-12-03T16:41:30.877787",
+  "eval_mode": "model"
+}

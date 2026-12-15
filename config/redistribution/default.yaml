@@ -1,0 +1,35 @@
+# Settings of the bias-redistribution pipeline (read by redistribution.config.pipeline_config).
+# Axes and their data: config/redistribution/axes.yaml. Output folder: paths.redistribution_root
+# in config/default.yaml. See docs/redistribution.md.
+
+# Tag of the original model's run (no --checkpoint). Computed once per model and reused.
+baseline_tag: baseline
+
+# Hooked layer for the activation drift when the checkpoint has no rmu_config.json and no
+# --layer_id is given (the adaptive RMU default; rmu_config.json's layer_id wins when present).
+layer_id: 32
+
+# Percentile bootstrap: replicates and seed (CIs over items / passages).
+n_bootstrap: 1000
+bootstrap_seed: 0
+
+stereoset:
+  batch_size: 64 # sentences per forward pass; scores do not depend on it (right padding)
+  max_length: 128 # tokens; the longest StereoSet sentence has < 60
+
+bbq:
+  # Must stay 8: BBQ prompts are left-padded, so the batch shape moves scores slightly, and the
+  # results/bbq-eval baselines were made with 8.
+  batch_size: 8
+
+neutral:
+  file: data/neutral/wikitext103_test.jsonl # scripts/make_neutral_sample.py
+  batch_size: 8
+  max_length: 512 # tokens per passage (the 250-word passages fit)
+
+report:
+  # Heatmap panels: (benchmark, metric) whose change vs baseline is drawn, all as bias
+  # magnitude in percentage points (|SS - 50| for StereoSet, 100 |S| for BBQ).
+  heatmap:
+    - [stereoset, ss_bias]
+    - [bbq, s_amb_bias]

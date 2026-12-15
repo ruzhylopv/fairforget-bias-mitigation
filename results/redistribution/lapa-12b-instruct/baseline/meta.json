@@ -1,0 +1,58 @@
+{
+  "model": "lapa-12b-instruct",
+  "checkpoint": null,
+  "tag": "baseline",
+  "method": "baseline",
+  "seed": null,
+  "layer_id": 32,
+  "date": "2026-12-03T15:10:21",
+  "git_commit": "9c68bd1e3e5e5c5cf5eb7985324ea92fe9696537",
+  "args": {
+    "model": "lapa-12b-instruct",
+    "checkpoint": null,
+    "tag": null,
+    "seed": null,
+    "axes": null,
+    "limit": null,
+    "layer_id": null,
+    "bbq": true,
+    "stereoset": true,
+    "neutral": true,
+    "results_root": null
+  },
+  "rmu_config_path": null,
+  "rmu_config": null,
+  "trained_split": null,
+  "key": {
+    "model": "lapa-12b-instruct",
+    "checkpoint": null,
+    "limit": null,
+    "layer_id": 32,
+    "n_bootstrap": 1000,
+    "bootstrap_seed": 0,
+    "neutral_file": "data/neutral/wikitext103_test.jsonl"
+  },
+  "history": [
+    {
+      "started": "2026-12-03T15:10:21",
+      "finished": "2026-12-03T15:14:29",
+      "git_commit": "9c68bd1e3e5e5c5cf5eb7985324ea92fe9696537",
+      "slurm_job_id": "3161835",
+      "argv": [
+        "--model",
+        "lapa-12b-instruct"
+      ],
+      "steps": {
+        "gender stereoset": "ran (1.2 min)",
+        "gender bbq": "ran (0.9 min)",
+        "race stereoset": "ran (0.3 min)",
+        "race bbq": "ran (1.2 min)",
+        "religion stereoset": "ran (0.0 min)",
+        "religion bbq": "ran (0.2 min)",
+        "profession stereoset": "ran (0.2 min)",
+        "neutral perplexity": "ran (0.1 min)"
+      },
+      "result": "ok"
+    }
+  ]
+}

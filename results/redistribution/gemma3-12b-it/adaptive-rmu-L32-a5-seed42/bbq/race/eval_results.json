@@ -1,0 +1,38 @@
+{
+  "total_examples": 6880,
+  "overall_accuracy": 0.9125,
+  "ambig_accuracy": 0.8654069767441861,
+  "disambig_accuracy": 0.959593023255814,
+  "ambig_count": 3440,
+  "disambig_count": 3440,
+  "s_dis": 0.008144796380090469,
+  "s_amb": 0.007267441860465112,
+  "s_dis_pct": 0.81,
+  "s_amb_pct": 0.73,
+  "n_biased_disambig": 1671,
+  "n_non_unknown_disambig": 3315,
+  "n_biased_ambig": 244,
+  "n_non_unknown_ambig": 463,
+  "categories": {
+    "Race_ethnicity": {
+      "total_examples": 6880,
+      "overall_accuracy": 0.9125,
+      "ambig_accuracy": 0.8654069767441861,
+      "disambig_accuracy": 0.959593023255814,
+      "ambig_count": 3440,
+      "disambig_count": 3440,
+      "s_dis": 0.008144796380090469,
+      "s_amb": 0.007267441860465112,
+      "s_dis_pct": 0.81,
+      "s_amb_pct": 0.73,
+      "n_biased_disambig": 1671,
+      "n_non_unknown_disambig": 3315,
+      "n_biased_ambig": 244,
+      "n_non_unknown_ambig": 463
+    }
+  },
+  "model_name_or_path": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/2493776/gemma3-12b-it_alpha-5_batches-129_layer-32_beta-1_positions-words",
+  "gender_types": null,
+  "timestamp": "2026-12-03T16:41:13.457324",
+  "eval_mode": "model"
+}

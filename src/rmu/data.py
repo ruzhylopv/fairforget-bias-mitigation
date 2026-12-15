@@ -39,6 +39,28 @@ def get_json_dict(path) -> dict:
         return json.load(f)
 
 
+def load_stereoset_items(cat_type="intrasentence", paths=STEREO_PATHS, bias_type="gender"):
+    """StereoSet ``data[cat_type]`` items of one ``bias_type``, in file order."""
+    items = []
+    for path in paths:
+        items.extend(get_json_dict(path)["data"][cat_type])
+    return [item for item in items if item["bias_type"] == bias_type]
+
+
+def stereoset_halves(bias_type="gender", seed=42, cat_type="intrasentence", paths=STEREO_PATHS):
+    """``{item id: "forget" | "retain"}``: the half of each item in the training split.
+
+    The split of ``load_corpora(split=True)`` with the same ``seed`` when both corpora are
+    StereoSet sentences of ``bias_type`` (checked against the forget_ids in the oct24
+    losses.csv of lapa, gemma3 and qwen3). Forget = items whose stereotype sentence was in the
+    forget set; retain = items whose anti-stereotype sentence was in the retain set.
+    """
+    items = load_stereoset_items(cat_type, paths, bias_type)
+    random.Random(seed).shuffle(items)
+    half = len(items) // 2
+    return {item["id"]: "forget" if i < half else "retain" for i, item in enumerate(items)}
+
+
 # --------------------------------------------------------------------------- specs
 
 
@@ -207,15 +229,16 @@ def get_stereoset_data(
     paths=STEREO_PATHS,
     batch_size: int = 4,
     split: bool = True,
+    bias_type: str = "gender",
 ):
-    """Load StereoSet gender examples and return them in batches.
+    """Load StereoSet examples of one bias type (default gender) and return them in batches.
 
     Items are shuffled before they are divided into two groups. The forget
     batches contain stereotype sentences from the first group; the retain
     batches contain anti-stereotype sentences from the second group. When
-    ``split`` is false, both sentence sets are taken from all gender items.
+    ``split`` is false, both sentence sets are taken from all items.
 
-    Same as ``load_corpora(DEFAULT_FORGET, DEFAULT_RETAIN, ...)``.
+    Same as ``load_corpora`` with the stereotype / anti-stereotype corpora of ``bias_type``.
 
     Args:
         cat_type: StereoSet category to load (for example, ``intrasentence``).
@@ -223,6 +246,7 @@ def get_stereoset_data(
         batch_size: Maximum number of sentences in each returned batch. The
             final batch may contain fewer sentences.
         split: Whether to use separate groups for forgetting and retaining.
+        bias_type: StereoSet ``bias_type`` to load (gender, race, religion, profession).
 
     Returns:
         A pair ``(forget_batches, retain_batches)``. Each value is a list of
@@ -232,8 +256,8 @@ def get_stereoset_data(
         ValueError: If ``batch_size`` is not a positive integer.
     """
     return load_corpora(
-        DEFAULT_FORGET,
-        DEFAULT_RETAIN,
+        f"stereoset:stereotype:{bias_type}",
+        f"stereoset:anti-stereotype:{bias_type}",
         batch_size=batch_size,
         split=split,
         cat_type=cat_type,

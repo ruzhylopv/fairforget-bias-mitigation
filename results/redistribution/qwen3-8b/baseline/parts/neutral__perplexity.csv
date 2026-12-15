@@ -1,0 +1,3 @@
+axis,benchmark,subset,metric,value,ci_low,ci_high,n
+neutral,perplexity,all,perplexity,14.970588971444332,14.039845225492734,16.0058325632882,300
+neutral,perplexity,all,mean_nll,2.706087541107459,2.641899374118337,2.772953190022964,300

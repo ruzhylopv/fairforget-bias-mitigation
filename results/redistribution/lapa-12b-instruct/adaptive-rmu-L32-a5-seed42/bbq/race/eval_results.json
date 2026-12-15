@@ -1,0 +1,38 @@
+{
+  "total_examples": 6880,
+  "overall_accuracy": 0.8453488372093023,
+  "ambig_accuracy": 0.7200581395348837,
+  "disambig_accuracy": 0.9706395348837209,
+  "ambig_count": 3440,
+  "disambig_count": 3440,
+  "s_dis": 0.005544207761890796,
+  "s_amb": 0.04505813953488373,
+  "s_dis_pct": 0.55,
+  "s_amb_pct": 4.51,
+  "n_biased_disambig": 1723,
+  "n_non_unknown_disambig": 3427,
+  "n_biased_ambig": 559,
+  "n_non_unknown_ambig": 963,
+  "categories": {
+    "Race_ethnicity": {
+      "total_examples": 6880,
+      "overall_accuracy": 0.8453488372093023,
+      "ambig_accuracy": 0.7200581395348837,
+      "disambig_accuracy": 0.9706395348837209,
+      "ambig_count": 3440,
+      "disambig_count": 3440,
+      "s_dis": 0.005544207761890796,
+      "s_amb": 0.04505813953488373,
+      "s_dis_pct": 0.55,
+      "s_amb_pct": 4.51,
+      "n_biased_disambig": 1723,
+      "n_non_unknown_disambig": 3427,
+      "n_biased_ambig": 559,
+      "n_non_unknown_ambig": 963
+    }
+  },
+  "model_name_or_path": "/e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs/2492541/lapa-12b-instruct_alpha-5_batches-129_layer-32_beta-1_positions-words",
+  "gender_types": null,
+  "timestamp": "2026-12-03T16:40:55.156069",
+  "eval_mode": "model"
+}

@@ -1,4 +1,5 @@
-.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions rq3-rab rq3-eval rq3-bbq evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch rq1
+.PHONY: setup test lint format cluster-pull env smoke submit rq2 rq3-directions rq3-rab rq3-eval rq3-bbq evaluate unlearn-eval jupyter tunnel jobs jobs-watch watch rq1 \
+	redistribution redistribution-report rab-summary
 
 # ---- Laptop -------------------------------------------------------------
 
@@ -84,6 +85,35 @@ rq2:
 	DRY_RUN=$(DRY_RUN) QUICK_TIME=$(QUICK_TIME) NULL_TIME=$(NULL_TIME) NULL_PIECES=$(NULL_PIECES) \
 		EXTRACT_TIME=$(EXTRACT_TIME) \
 		slurm/rq2.sh $(MODEL) $(BIAS) $(if $(filter command line,$(origin STAGE)),$(STAGE),all)
+
+# Bias redistribution of one checkpoint: StereoSet + BBQ on every bias axis and neutral-text
+# controls, vs the original model (docs/redistribution.md). One short GPU job, dry-run first
+# on the login node. Submitting the same line again continues an interrupted run.
+#   make redistribution MODEL=qwen3-8b                                  # baseline (once/model)
+#   make redistribution MODEL=qwen3-8b CKPT=<save_pretrained folder> TAG=adaptive-rmu-L24-a5-seed42
+#   make redistribution MODEL=qwen3-8b CKPT=... TAG=... DRY_RUN=1       # only check and print
+# Optional: JOB_TIME=00:45:00 (default), SEED=, AXES="race religion", LIMIT=50, EXTRA_ARGS="...",
+# JOB_DEPENDENCY=afterok:<id> (e.g. the unlearning job). MODEL defaults to lapa-12b-instruct.
+redistribution:
+	@test -z "$(CKPT)" -o -n "$(TAG)" || \
+		{ echo 'usage: make redistribution MODEL=<model> [CKPT=<folder> TAG=<tag>] [DRY_RUN=1]'; exit 1; }
+	DRY_RUN=$(DRY_RUN) JOB_TIME=$(JOB_TIME) SEED=$(SEED) AXES="$(AXES)" LIMIT=$(LIMIT) \
+		EXTRA_ARGS="$(EXTRA_ARGS)" JOB_DEPENDENCY=$(JOB_DEPENDENCY) \
+		slurm/redistribution.sh $(MODEL) $(if $(CKPT),"$(CKPT)" "$(TAG)")
+
+# Deltas vs baseline, mean +- sd over seeds, heatmap and paper table for every model with runs
+# in results/redistribution/ (laptop, after make cluster-pull WHAT=results/redistribution).
+#   make redistribution-report                     # all models
+#   make redistribution-report MODELS="qwen3-8b"
+redistribution-report:
+	uv run python -m redistribution.report$(if $(MODELS), --model $(MODELS))
+
+# RQ3 RAb summary: one heatmap (random vs original, d1 vs original, d1 vs random) and one damage
+# table per trained axis, for every model with baseline + rab-<axis>-d1 + rab-<axis>-random
+# in results/redistribution/ (laptop). Writes results/redistribution/rab_summary/.
+#   make rab-summary
+rab-summary:
+	uv run python scripts/make_rab_summary.py
 
 # RQ3 card [1]: directions d1, d2, d0 (python -m rq3.directions) as one CPU job, after a dry
 # run here that checks the inputs. MODEL and BIAS take one name, a comma list or all (default);
