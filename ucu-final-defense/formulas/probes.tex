@@ -1,0 +1,11 @@
+\documentclass[border=12pt,varwidth=40cm]{standalone}
+\usepackage{amsmath,amssymb,xcolor}
+\begin{document}
+\Large
+\begin{align*}
+\text{Activation probe:}\quad & P(S{=}1 \mid h_\ell) = \sigma\!\left(w^{\top} h_\ell + b\right)\\[4pt]
+\text{Log-prob probe:}\quad & P(S{=}1 \mid \lambda_w) = \sigma\!\left(\gamma\,\lambda_w + b\right),\quad \lambda_w = \log P(w \mid x_{<w})\\[4pt]
+\text{Layer-0 probe:}\quad & P(S{=}1 \mid h_0) = \sigma\!\left(w^{\top} h_0 + b\right)\\[4pt]
+\text{Control:}\quad & P(\tilde S{=}1 \mid h_\ell) = \sigma\!\left(w^{\top} h_\ell + b\right),\quad \tilde S = \text{labels shuffled within pairs}
+\end{align*}
+\end{document}

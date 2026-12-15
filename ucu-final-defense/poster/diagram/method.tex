@@ -1,0 +1,124 @@
+\documentclass[tikz,border=6pt]{standalone}
+\usepackage{fontspec}
+\setmainfont{Fira Sans}[BoldFont = Fira Sans SemiBold]
+\usepackage{amsmath,amssymb}
+\usetikzlibrary{positioning,calc,arrows.meta,fit,backgrounds,decorations.pathreplacing,shapes.misc}
+
+% Brand-ish palette (same as poster)
+\definecolor{ucuRed}{cmyk}{0,1,1,0.5}
+\definecolor{ink}{RGB}{40,40,40}
+\definecolor{frozen}{RGB}{110,128,150}
+\definecolor{frozenL}{RGB}{226,231,238}
+\definecolor{trained}{RGB}{196,86,60}
+\definecolor{cardF}{RGB}{250,233,228}
+\definecolor{cardA}{RGB}{231,240,236}
+\definecolor{cardW}{RGB}{238,238,238}
+\definecolor{lossBg}{RGB}{252,246,240}
+
+\tikzset{
+  >={Stealth[length=2.6mm,width=2mm]},
+  flow/.style={->, line width=0.9pt, draw=ink},
+  card/.style={draw=ink!70, line width=0.6pt, rounded corners=1.5pt,
+               minimum width=3.6cm, minimum height=1.25cm, align=center, font=\small},
+  bar/.style={draw=frozen!80!black, fill=frozen, minimum width=0.46cm,
+              minimum height=3.9cm, inner sep=0pt},
+  tbar/.style={bar, draw=trained!80!black, fill=trained},
+  barlbl/.style={rotate=90, text=white, font=\small\itshape},
+  rq/.style={draw=ucuRed, line width=0.9pt, fill=lossBg, rounded corners=3pt,
+             minimum width=7.9cm, minimum height=1.55cm, align=left, inner sep=5pt},
+  rqtitle/.style={fill=ucuRed, text=white, font=\small\bfseries, inner sep=3pt,
+                  rounded corners=2pt, anchor=south west},
+}
+
+\begin{document}
+\begin{tikzpicture}[font=\normalsize\color{ink}]
+
+% ---------------- INPUT: minimal-pair sets ----------------
+\foreach \dy/\col/\y/\txt/\nm in {
+    0/cardF/3.85/{She will buy herself\\a set of \textbf{\color{ucuRed}pink} toys.}/F,
+    0/cardA/1.55/{She will buy herself\\a set of \textbf{\color{ucuRed}blue} toys.}/A,
+    0/cardW/-0.75/{The river rises in the\\hills north of the town.}/W} {
+  \node[card, fill=\col!80!white] at (0.16,\y+0.16) {};
+  \node[card, fill=\col] (\nm) at (0,\y) {\txt};
+}
+\node[font=\small, anchor=north, yshift=-1pt] at (F.south) {$\mathcal{F}$: stereotypes \,(forget)};
+\node[font=\small, anchor=north, yshift=-1pt] at (A.south) {$\mathcal{A}$: anti-stereotypes \,(retain)};
+\node[font=\small, anchor=north, yshift=-1pt] at (W.south) {$\mathcal{W}$: WikiText \,(retain, RQ3)};
+\node[font=\small\bfseries, anchor=south] at ($(F.north)+(0.1,0.25)$) {Input: StereoSet minimal pairs};
+
+% ---------------- FROZEN LLM with layer stack ----------------
+\def\bx{3.85}  % x of first bar
+\node[bar] (b0) at (\bx+0.00,1.6) {}; \node[barlbl] at (b0) {Embed};
+\node[bar] (b1) at (\bx+0.65,1.6) {}; \node[barlbl] at (b1) {Layer 1};
+\node[font=\Large] (d1) at (\bx+1.25,1.6) {$\cdots$};
+\node[tbar] (bl2) at (\bx+1.85,1.6) {}; \node[barlbl] at (bl2) {Layer $\ell{-}2$};
+\node[tbar] (bl1) at (\bx+2.50,1.6) {}; \node[barlbl] at (bl1) {Layer $\ell{-}1$};
+\node[tbar, line width=1.6pt] (bl) at (\bx+3.15,1.6) {}; \node[barlbl, font=\small\bfseries\itshape] at (bl) {Layer $\ell$};
+\node[font=\Large] (d2) at (\bx+3.75,1.6) {$\cdots$};
+\node[bar] (bL) at (\bx+4.35,1.6) {}; \node[barlbl] at (bL) {Layer $L$};
+
+\begin{scope}[on background layer]
+  \node[draw=ink!60, dashed, line width=0.8pt, rounded corners=6pt, fill=frozenL!45,
+        fit=(b0)(bL), inner xsep=0.45cm, inner ysep=0.55cm] (llm) {};
+\end{scope}
+\node[font=\small\bfseries, anchor=south west] at ($(llm.north west)+(0.05,0.03)$) {LLM\, {\mdseries(4 models)}};
+
+\draw[decorate, decoration={brace, mirror, amplitude=5pt}, line width=0.8pt, draw=trained]
+  ($(bl2.south west)+(0,-0.12)$) -- ($(bl.south east)+(0,-0.12)$)
+  node[midway, below=8pt, font=\small, text=trained, align=center]
+  {\texttt{down\_proj} updated\\(RQ1, RQ3a)};
+
+% inputs -> LLM
+\foreach \n in {F,A,W} \draw[flow] (\n.east) -- (\n.east -| llm.west);
+
+% ---------------- TAP: h_ell at the attribute token ----------------
+\node[draw=ucuRed, line width=1pt, fill=white, rounded corners=3pt, align=center,
+      font=\small, inner sep=4pt] (h) at ($(llm.east)+(1.0,0)$)
+      {$h_\ell$\\[-1pt]{\scriptsize attribute}\\[-3pt]{\scriptsize token}};
+\draw[flow, draw=ucuRed] (bl.north) -- ++(0,0.3) -| (h.north);
+
+% ---------------- RQ boxes ----------------
+\def\rx{15.05}
+\node[rq] (rq1) at (\rx,3.85) {%
+  $\mathcal{L}_{\text{RMU}} = \big\| h_F - \beta\,\|h^{0}_F\|\,u \big\|^2
+   + \alpha\,\big\| h_A - h^{0}_A \big\|^2$\\[2pt]
+  {\small $u$: random direction; $h^0$: frozen model}};
+\node[rqtitle] at ($(rq1.north west)+(0.25,-0.12)$) {RQ1 · adaptive RMU};
+
+\node[rq] (rq2) at (\rx,1.25) {%
+  $P(S{=}1 \mid h_\ell) = \sigma\!\left(w^{\top} h_\ell + b\right),
+   \quad d_1 = w / \|w\|$\\[2pt]
+  {\small vs.\ log-prob $\lambda_w$ · layer 0 · shuffled labels}};
+\node[rqtitle] at ($(rq2.north west)+(0.25,-0.12)$) {RQ2 · controlled probe};
+
+\node[rq] (rq3) at (\rx,-1.45) {%
+  $h \;\leftarrow\; h - c\,(d_1^{\top} h)\, d_1$\\[2pt]
+  {\small (a) RAb: train $\mathcal{F}$ toward it, keep $\mathcal{A},\mathcal{W}$}\\
+  {\small (b) inference-time hook}};
+\node[rqtitle] at ($(rq3.north west)+(0.25,-0.12)$) {RQ3 · edit along $d_1$};
+
+% h -> RQ boxes
+\coordinate (trunk) at ($(h.east)!0.45!(h.east -| rq2.west)$);
+\draw[line width=0.9pt, draw=ink] (h.east) -- (trunk);
+\foreach \r in {rq1,rq2,rq3} \draw[flow] (trunk) |- (\r.west);
+% d1 from RQ2 to RQ3
+\draw[flow, draw=ucuRed, line width=1.2pt] ($(rq2.south east)+(-1.2,0)$) -- node[right, font=\small, text=ucuRed]{$d_1$} ($(rq3.north east)+(-1.2,0.05)$);
+
+% ---------------- METRICS ----------------
+\node[draw=ink, line width=0.9pt, fill=frozenL!60, rounded corners=3pt,
+      inner sep=7pt, anchor=west, minimum height=6.8cm] (out)
+      at ($(rq2.east)+(0.7,0)$) {%
+  \renewcommand{\arraystretch}{1.55}%
+  \begin{tabular}{@{}l@{\hspace{8pt}}l@{\hspace{6pt}}c@{}}
+    \textbf{Selectivity} & $\text{drift}_{\mathcal{F}} \,/\, \text{drift}_{\mathcal{A}}$ & $\uparrow$\\
+    \textbf{Neutral drift} & $\text{drift}_{\mathcal{W}} \,/\, \text{drift}_{\mathcal{F}}$ & $\downarrow$\\
+    \textbf{Stereotype score} & $\Delta$SS & $\downarrow$\\
+    \textbf{BBQ bias} & $\Delta S_{\text{AMB}}$ & $\downarrow$\\[2pt]
+    \hline
+    \multicolumn{3}{@{}l}{\small drift $= 1-\cos(h, h^{0})$ at layer $\ell$}\\
+  \end{tabular}};
+\node[rqtitle, fill=ink] at ($(out.north west)+(0.25,-0.12)$) {Metrics};
+\foreach \r in {rq1,rq2,rq3} \draw[flow] (\r.east) -- (\r.east -| out.west);
+
+\end{tikzpicture}
+\end{document}

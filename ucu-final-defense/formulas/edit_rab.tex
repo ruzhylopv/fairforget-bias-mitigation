@@ -1,0 +1,10 @@
+\documentclass[border=12pt,varwidth=40cm]{standalone}
+\usepackage{amsmath,amssymb,xcolor}
+\begin{document}
+\Large
+\begin{align*}
+\text{Edit:}\quad & h \;\leftarrow\; h - c\,(d_1^{\top} h)\, d_1 \qquad c = 1:\ \text{remove},\quad c = 20:\ \text{flip}\\[6pt]
+\text{RAb:}\quad & \mathcal{L} = \mathbb{E}_F\big\| h_F - \big(h^0_F - c\,(d_1^{\top}h^0_F)\,d_1\big)\big\|^2
+ + \alpha_A\,\mathbb{E}_A\big\| h_A - h^0_A\big\|^2 + \alpha_W\,\mathbb{E}_W\big\| h_W - h^0_W\big\|^2
+\end{align*}
+\end{document}

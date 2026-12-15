@@ -1,0 +1,271 @@
+% ==============================================================================
+% One Word Apart — AI course poster (UCU), A2 portrait
+% Skeleton: abstract filled, everything else TODO / figure placeholders.
+% Compile: xelatex poster.tex (twice)   -- needs Fira Sans installed (fontspec)
+% ==============================================================================
+\documentclass[
+  14pt,
+  a2paper,
+  portrait,
+  margin=8mm,
+  innermargin=4mm,
+  blockverticalspace=4mm,
+  colspace=9mm,
+  subcolspace=6mm
+]{tikzposter}
+
+\usepackage{fontspec}
+\setmainfont{Fira Sans}[BoldFont = Fira Sans SemiBold]
+\setsansfont{Fira Sans}[BoldFont = Fira Sans SemiBold]
+\renewcommand{\familydefault}{\sfdefault}
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{qrcode}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\setlist{nosep, leftmargin=1.2em}
+
+% ------------------------------------------------------------------------------
+% Brand colours (UCU brandbook 2026). TODO: replace accent with the
+% Faculty of Applied Sciences colour from brandbook p.10 once confirmed.
+% ------------------------------------------------------------------------------
+\definecolor{ucuRed}{cmyk}{0,1,1,0.5}          % Pantone 7624 C (UCU) — placeholder accent
+\definecolor{coolGray}{cmyk}{0.05,0.03,0.06,0} % ~ Pantone Cool Gray 1 C
+\definecolor{warmGray}{cmyk}{0.31,0.34,0.45,0.16} % ~ Pantone 7530 C
+\definecolor{ink}{RGB}{40,40,40}
+\definecolor{todo}{RGB}{200,110,0}
+
+\definecolorstyle{UCU}{
+  \colorlet{colorOne}{ucuRed}
+  \colorlet{colorTwo}{coolGray}
+  \colorlet{colorThree}{warmGray}
+}{
+  \colorlet{backgroundcolor}{white}
+  \colorlet{framecolor}{white}
+  \colorlet{titlefgcolor}{ink}
+  \colorlet{titlebgcolor}{white}
+  \colorlet{blocktitlebgcolor}{white}
+  \colorlet{blocktitlefgcolor}{ucuRed}
+  \colorlet{blockbodybgcolor}{white}
+  \colorlet{blockbodyfgcolor}{ink}
+  \colorlet{innerblocktitlebgcolor}{coolGray}
+  \colorlet{innerblocktitlefgcolor}{ink}
+  \colorlet{innerblockbodybgcolor}{coolGray}
+  \colorlet{innerblockbodyfgcolor}{ink}
+  \colorlet{notefgcolor}{ink}
+  \colorlet{notebgcolor}{coolGray}
+  \colorlet{noteframecolor}{coolGray}
+}
+\usetheme{Default}
+\usecolorstyle{UCU}
+\defineblockstyle{Compact}{
+    titlewidthscale=1, bodywidthscale=1, titleleft,
+    titleoffsetx=0pt, titleoffsety=0pt, bodyoffsetx=0pt, bodyoffsety=0pt,
+    bodyverticalshift=0pt, roundedcorners=0, linewidth=0pt,
+    titleinnersep=2.5mm, bodyinnersep=2.5mm
+}{
+    \ifBlockHasTitle
+      \draw[color=ucuRed, line width=1.5pt]
+        (blocktitle.south west) -- (blocktitle.south east);
+    \fi
+}
+\useblockstyle{Compact}
+\usetitlestyle{Empty}
+
+% ------------------------------------------------------------------------------
+% Helpers
+% ------------------------------------------------------------------------------
+\newcommand{\TODO}[1]{{\color{todo}\textbf{TODO:} #1}}
+% \figph{width}{height}{label}{what goes here}
+\newcommand{\figph}[4]{%
+  \begin{tikzpicture}
+    \draw[todo, dashed, line width=1.2pt, fill=coolGray!60]
+      (0,0) rectangle (#1,#2);
+    \node[align=center, text width=0.9*#1, font=\small, text=ink]
+      at (0.5*#1,0.5*#2) {\textbf{FIGURE #3}\\[2mm]#4};
+  \end{tikzpicture}}
+\newcommand{\word}[1]{\textbf{\color{ucuRed}#1}}
+\usepackage{pifont}
+\definecolor{okgreen}{RGB}{46,125,50}
+\newcommand{\yes}{{\color{okgreen}\ding{51}}}
+\newcommand{\no}{{\color{ucuRed}\ding{55}}}
+\newcommand{\partly}{\tikz[baseline=-0.6ex]{\draw[todo!80!black,line width=0.8pt] (0,0) circle (0.9ex); \fill[todo!80!black] (0,-0.9ex) arc (-90:90:0.9ex) -- cycle;}}
+
+% ------------------------------------------------------------------------------
+\settitle{%
+  \begin{minipage}[t]{0.70\linewidth}
+    \raggedright\vspace{0pt}
+    {\fontsize{56}{62}\selectfont\bfseries\color{ucuRed} One Word Apart\par}
+    \vspace{3mm}
+    {\fontsize{26}{32}\selectfont\bfseries\color{ink}
+      Can Representation Unlearning Separate Stereotypes\\
+      from Anti-Stereotypes?\par}
+    \vspace{4mm}
+    {\large\bfseries\color{ink} Pavlo Ruzhylo, Taras Kopach, Yustyna Haievska\par}
+    \vspace{2mm}
+    {\normalsize\color{ink} Ukrainian Catholic University, Faculty of Applied Sciences
+      \quad·\quad AI course project, 2026\quad·\quad Mentor: Viktoriia Makovska\par}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.25\linewidth}
+    \raggedleft
+    \vspace{0pt}
+    \includegraphics[width=\linewidth]{brand/ucu_fas_lockup.pdf}
+  \end{minipage}\\[4mm]
+  {\color{ucuRed}\rule{\linewidth}{3pt}}
+}
+
+\tikzposterlatexaffectionproofoff
+\begin{document}
+
+% ============================== HEADER ========================================
+\maketitle[width=404mm, innersep=0mm, titletotopverticalspace=8mm, titletoblockverticalspace=4mm]
+
+% ============================== HOOK + ABSTRACT ===============================
+\begin{columns}
+\column{1}
+\block{Abstract}{%
+  Unlearning research focuses on methods, while the choice of the forget and
+  retain sets is usually made by intuition and rarely validated before training.
+  We argue that this data choice matters as much as the method, and that its
+  suitability should be checked \emph{before} training. We study one cheap
+  and intuitive format: forget and retain examples that differ by one word. This
+  also serves as a test of an LLM's ability to tell apart two nearly identical
+  sequences of tokens. Stereotypes are our experimental case study: we take
+  stereotype--anti-stereotype pairs from \emph{StereoSet} that differ by one or two words.
+  We then try to unlearn the stereotype while keeping its anti-stereotype, and diagnose whether
+  the model's representations allow such a selective edit at all. We find that standard RMU moves both sentences equally;
+  a linear direction does separate them beyond word predictability; and editing
+  along that direction is sometimes selective at inference time, but training along it
+  rarely is.
+}
+\end{columns}
+
+% ============================== METHOD + CONTRIBUTION =========================
+\begin{columns}
+\column{0.75}
+\block{Method}{%
+  \centering
+  \includegraphics[width=\linewidth]{diagram/method.pdf}\\[-1mm]
+  {\scriptsize RMU adapted from Li et al.\ (2024) and Dang et al.\ (2025); RAb from Dang et al.\ (2026).}
+}
+\column{0.25}
+\block{Our contribution}{%
+  \raggedright
+  We reuse StereoSet, BBQ, WikiText-2, four open LLMs, RMU and RAb (Li et al.\ 2024;
+  Dang et al.\ 2025, 2026). Ours are the minimal-pair forget/retain setup, selectivity
+  on held-out targets, controlled probing, and size-matched random controls for
+  direction edits.
+}
+\end{columns}
+
+% ============================== MAIN: 2 COLUMNS ===============================
+\begin{columns}
+
+% ----------------------------- LEFT ------------------------------------------
+\column{0.5}
+
+\block{Data}{%
+  \raggedright
+  \textbf{StereoSet} intrasentence (Nadeem et al., 2021); test targets unseen.
+  \textbf{WikiText-2}: neutral drift; \textbf{BBQ}: behaviour.\\[2mm]
+  \centering
+  \includegraphics[width=0.92\linewidth]{figs/data_bar.pdf}
+}
+
+\block{RMU is not selective in our setup}{%
+  \begin{minipage}[c]{0.56\linewidth}
+    \includegraphics[width=\linewidth]{figs/rq1_drift_gender.pdf}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.40\linewidth}
+    \raggedright
+    With adaptive RMU at any layer, held-out stereotypes and their anti-stereotypes
+    drift by almost the same amount (median ratio 1.5$\times$). WikiText drifts about
+    as much.
+  \end{minipage}
+}
+
+\block{Limitations \& future work}{%
+  \raggedright
+  \begin{itemize}
+    \item Anti-stereotypes often just flip sentiment (Blodgett et al., 2021).
+    \item Small effects ($\Delta$SS $\le 11$\,pp); $d_1$ beats random in 4/12 settings.
+  \end{itemize}
+  \vspace{1mm}
+  \textbf{Next}
+  \begin{itemize}
+    \item An analytical account of when one-word sets allow selective edits.
+    \item WarBias (Makovska et al., 2026) and a second data format, to check whether our
+      pre-training checks predict training, building toward a fixed validation framework.
+    \item Training more modules than \texttt{down\_proj}.
+  \end{itemize}
+}
+
+% ----------------------------- RIGHT -----------------------------------------
+\column{0.5}
+
+\block{Stereotypes are readable from activations}{%
+  \centering
+  \includegraphics[width=\linewidth]{figs/rq2_depth_llama.pdf}\\[1mm]
+  {\centering\small Linear probe on the attribute token, pairwise accuracy with 95\% CI over
+  targets. At the fixed depth (layer 13) the probe beats the log-prob baseline by
+  +0.15 (gender), +0.22 (profession) and +0.31 (race); in race, layer 0 alone
+  already reaches 0.81.\par}
+  \vspace{2mm}
+  {\raggedright Stereotype information is linearly readable beyond
+  what word predictability and word identity explain, which gives a direction $d_1$
+  to edit in RQ3.\par}
+}
+
+\block{Can we unlearn along the stereotype direction?}{%
+  \centering
+  \includegraphics[width=\linewidth]{figs/rq3_edit_llama.pdf}\\[1mm]
+  {\centering\small Inference-time edit $h \leftarrow h - c\,(d_1^{\top}h)\,d_1$ at layer 13
+  vs.\ edits along random directions of every size; held-out targets.\par}
+  \vspace{2mm}
+  {\raggedright At the same edit size, flipping $d_1$ lowers the stereotype score more than
+  a random direction (race: $-5.3$ vs.\ about $-1$ pp), while removing it changes nothing.
+  Training along $d_1$ (RAb) is selective here (7.9$\times$ vs.\ 3.3$\times$ for random),
+  yet SS moves by only about 1 pp.\par}
+}
+
+
+\end{columns}
+
+% ============================== FOOTER ========================================
+\begin{columns}
+\column{1}
+\block{}{%
+  \begin{minipage}[c]{0.84\linewidth}
+    \raggedright\footnotesize
+    \textbf{References.}
+    Li et al.\ (2024), The WMDP Benchmark, ICML; code: github.com/centerforaisafety/wmdp \,·\,
+    Dang et al.\ (2025), On Effects of Steering Latent Representation for LLM Unlearning, AAAI \,·\,
+    Dang et al.\ (2026), Beyond Forgetting: Machine Unlearning Elicits Controllable Side Behaviors and Capabilities, arXiv:2601.21702 \,·\,
+    Nadeem et al.\ (2021), StereoSet, ACL \,·\,
+    Parrish et al.\ (2022), BBQ, Findings of ACL \,·\,
+    Merity et al.\ (2017), Pointer Sentinel Mixture Models (WikiText), ICLR \,·\,
+    Blodgett et al.\ (2021), Stereotyping Norwegian Salmon, ACL \,·\,
+    Makovska et al.\ (2026), WarBias, arXiv:2611.11284 \,·\,
+    Li et al.\ (2025), FairSteer, Findings of ACL \,·\,
+    Paniv et al.\ (2026), Data-Efficient Adaptation of Multilingual LLMs to Ukrainian (Lapa), UNLP \,·\,
+    Gemma Team (2025), Gemma 3 \,·\,
+    Grattafiori et al.\ (2024), The Llama 3 Herd of Models \,·\,
+    Yang et al.\ (2025), Qwen3 Technical Report.\quad \textbf{Acknowledgments.} We are deeply grateful to Viktoriia Makovska for her
+    mentoring and for inviting us to join the FairForget team, whose project
+    e-dev-2026d09-075 won the compute grant on the JUPITER supercomputer (Jülich
+    Supercomputing Centre) that made this work possible.
+    \quad\textbf{AI Usage Statement:} AI models (Claude Opus 5.5 and others) were used to
+    validate or generate code, help with cluster setup and onboarding, generate
+    professional-looking figures and plots, and research the literature and identify gaps.
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.14\linewidth}
+    \centering
+    \qrcode[height=2.6cm]{https://github.com/ruzhylopv/fairforget-bias-mitigation}\\[1mm]
+    {\scriptsize Code on GitHub}
+  \end{minipage}
+}
+\end{columns}
+
+\end{document}
