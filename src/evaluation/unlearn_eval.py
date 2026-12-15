@@ -9,15 +9,19 @@ predictions.jsonl).
     python -m evaluation.unlearn_eval --model_name_or_path lapa-12b-instruct
 """
 
-import argparse
-import json
-
 import torch
 
 from evaluation.bbq.evaluate import run_evaluation
 from rmu.config import repo_path
-from rmu.data import get_stereoset_data
-from rmu.unlearn import get_args, get_parser, output_path, run_rmu, seed_everything
+from rmu.heldout import load_run_data
+from rmu.unlearn import (
+    count_batches,
+    get_args,
+    get_parser,
+    output_path,
+    run_rmu,
+    seed_everything,
+)
 from rmu.utils import load_model
 
 BASELINES = repo_path("results/bbq-eval")
@@ -34,8 +38,8 @@ def get_pipeline_args(argv=None):
         alpha="5",
         layer_id=32,
         layer_ids="30,31,32",
-        # run_rmu clamps this to all batches: 129 with --split, 257 with --no-split.
-        max_num_batches=257,
+        # All batches: 129 with --split, 257 with --no-split on gender.
+        max_num_batches=0,
     )
     parser.add_argument("--eval_batch_size", type=int, default=8)
     parser.add_argument(
@@ -49,12 +53,6 @@ def get_pipeline_args(argv=None):
         nargs="+",
         default=None,
         help="Filter BBQ by gender types (e.g. --gender_types F M).",
-    )
-    parser.add_argument(
-        "--save_model",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Save the unlearned model (~24 GB for a 12B model) next to the eval results.",
     )
     return get_args(parser, argv)
 
@@ -77,9 +75,7 @@ def main(argv=None):
 
     frozen_model, tokenizer = load_model(args.model_name_or_path)
     updated_model, _ = load_model(args.model_name_or_path)
-    forget_batches, retain_batches = get_stereoset_data(
-        batch_size=args.batch_size, split=args.split
-    )
+    forget_batches, retain_batches, evals = load_run_data(args)
 
     run_rmu(
         updated_model,
@@ -89,6 +85,8 @@ def main(argv=None):
         retain_batches,
         args,
         save_model=args.save_model,
+        evals=evals,
+        eval_every=args.eval_every,
     )
 
     # Only the unlearned model is needed from here on.
@@ -98,10 +96,8 @@ def main(argv=None):
 
     # Same folder run_rmu wrote to. Absolute, because run_evaluation would resolve a relative
     # --output_dir from the repo root instead of the working directory.
-    num_batches = min(args.max_num_batches, len(forget_batches), len(retain_batches))
-    path = output_path(args, num_batches).resolve()
-    with open(path / "rmu_config.json", "w", encoding="utf-8") as file:
-        json.dump(vars(args), file, indent=2, default=str)
+    num_batches = count_batches(args, forget_batches, retain_batches)
+    path = output_path(args, num_batches).resolve()  # run_rmu wrote rmu_config.json here
 
     run_evaluation(
         model_name_or_path=str(path),

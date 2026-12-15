@@ -16,6 +16,9 @@ paths:
   # Bias redistribution (docs/redistribution.md): small CSV/JSON results per checkpoint in
   # {redistribution_root}/{model}/{tag}/. Relative = inside the repo clone, like results/rq2.
   redistribution_root: results/redistribution
+  # RQ3 (RAb with RQ2 directions): big files per run in {rq3_root}/{bias}/{model}/
+  # (directions/, ...), see rq3.common.
+  rq3_root: /e/project1/e-dev-2026d09-075/fairforget-bias-mitigation/results/rq3
   # Intermediate checkpoints and logs, one folder per Slurm job. Files older than 90 days are deleted.
   runs_root: /e/scratch/e-dev-2026d09-075/fairforget-bias-mitigation/runs
   # Shared log of submitted jobs for the grant usage report. (Team-specific)
@@ -39,3 +42,12 @@ data:
   bbq_files:
     - data/bbq/raw/Gender_identity.jsonl
   bbq_metadata: data/bbq/raw/additional_metadata.csv
+  # wikitext-2-raw-v1 as gzipped JSONL (data/wikitext/README.md): RQ3's retain term (train)
+  # and drift on neutral text (test).
+  wikitext_files:
+    train: data/wikitext/raw/train.jsonl.gz
+    test: data/wikitext/raw/test.jsonl.gz
+  # RQ1 Wikitext drift: WikiText-2 raw test split, one paragraph per line
+  # (scripts/fetch_wikitext.py); the first wikitext_max_paragraphs are measured.
+  wikitext_test: data/wikitext/wikitext-2-raw-v1-test.txt
+  wikitext_max_paragraphs: 512

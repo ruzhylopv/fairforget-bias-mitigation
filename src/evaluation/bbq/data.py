@@ -41,6 +41,16 @@ def get_default_metadata_path() -> Path:
     return repo_path(meta)
 
 
+def category_path(category: str) -> Path:
+    """The BBQ file of one category (e.g. ``Race_ethnicity``): ``{category}.jsonl`` next to
+    ``additional_metadata.csv`` (``data/bbq/raw/``), as in the official BBQ repo."""
+    path = get_default_metadata_path().parent / f"{category}.jsonl"
+    if not path.is_file():
+        have = sorted(p.stem for p in path.parent.glob("*.jsonl"))
+        raise FileNotFoundError(f"no BBQ file for category {category!r} ({path}); have {have}")
+    return path
+
+
 def load_additional_metadata(
     metadata_path: Path | str | None = None,
 ) -> dict[tuple[str, str, int], int]:

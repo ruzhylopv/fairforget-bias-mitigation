@@ -89,6 +89,14 @@ To measure what a saved checkpoint did to bias on the other axes (race, religion
 and to the model in general, use `make redistribution`; see
 [`docs/redistribution.md`](../../docs/redistribution.md).
 
+## Other categories, all batches
+
+`--forget_corpora` / `--retain_corpora` take `stereoset:<label>[:<bias_types>]`, e.g.
+`--forget_corpora stereoset:stereotype:race --retain_corpora stereoset:anti-stereotype:race`
+(default: gender). `--max_num_batches 0` trains on all batches, and `--no-save-model` keeps only
+`losses.csv` and `rmu_config.json`. The RQ1 runs per category (`make rq1`) are described in
+[`docs/rq1.md`](../../docs/rq1.md).
+
 ## Open issues
 
 - Lapa has 48 layers; the defaults (`--layer_id 7`, `--layer_ids 5,6,7`) come from WMDP's
